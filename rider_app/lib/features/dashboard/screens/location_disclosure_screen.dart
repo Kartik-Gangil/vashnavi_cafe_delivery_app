@@ -91,8 +91,14 @@ class _LocationDisclosureScreenState
           );
         case LocationPermissionResult.unknown:
           messenger.showSnackBar(
-            const SnackBar(
-              content: Text('Unable to check location permission.'),
+            SnackBar(
+              content: const Text(
+                'Unable to check location permission. Please allow location in App Settings and try again.',
+              ),
+              action: SnackBarAction(
+                label: 'Settings',
+                onPressed: () => notifier.openLocationSettings(),
+              ),
             ),
           );
       }

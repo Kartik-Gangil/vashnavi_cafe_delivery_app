@@ -624,8 +624,18 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
           profile.partnerStatus == DeliveryPartnerStatus.suspended;
       final nextWorkStatus =
           inactive ? WorkStatus.offline : profile.derivedWorkStatus;
+      final mergedRider = profile.name.trim().isEmpty &&
+              state.rider.name.trim().isNotEmpty &&
+              state.rider.id.isNotEmpty
+          ? profile.copyWith(
+              name: state.rider.name,
+              mobileNumber: profile.mobileNumber.isEmpty
+                  ? state.rider.mobileNumber
+                  : profile.mobileNumber,
+            )
+          : profile;
       state = state.copyWith(
-        rider: profile,
+        rider: mergedRider,
         accountInactive: inactive,
         workStatus: nextWorkStatus,
         clearLastApiError: true,
@@ -639,6 +649,11 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
     } on DeliveryApiException catch (e) {
       if (!mounted) return;
       _handleApiError(e);
+    } catch (e) {
+      if (!mounted) return;
+      state = state.copyWith(
+        lastApiError: 'Unable to load rider profile. Pull to retry.',
+      );
     }
   }
 
