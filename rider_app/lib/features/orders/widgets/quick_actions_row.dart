@@ -36,7 +36,7 @@ class QuickActionsRow extends ConsumerWidget {
   }
 
   Future<void> _callRestaurant(BuildContext context, WidgetRef ref) async {
-    final phone = ref.read(appConfigProvider).restaurantPhone;
+    final phone = order.restaurantPhone ?? ref.read(appConfigProvider).restaurantPhone;
     await const UrlExternalLauncher().openUrl('tel:$phone');
   }
 

@@ -89,13 +89,21 @@ class PermissionHandlerLocationService implements LocationPermissionService {
   @override
   Future<LocationPermissionResult> checkPermission() async {
     try {
-      final serviceStatus = await ph.Permission.location.serviceStatus;
-      if (serviceStatus == ph.ServiceStatus.disabled) {
-        return LocationPermissionResult.servicesDisabled;
+      try {
+        final serviceStatus = await ph.Permission.location.serviceStatus;
+        if (serviceStatus == ph.ServiceStatus.disabled) {
+          return LocationPermissionResult.servicesDisabled;
+        }
+      } catch (_) {
+        // Some platforms/web do not expose serviceStatus; continue checking permissions.
       }
-      final alwaysStatus = await ph.Permission.locationAlways.status;
-      if (alwaysStatus.isGranted) {
-        return LocationPermissionResult.granted;
+      try {
+        final alwaysStatus = await ph.Permission.locationAlways.status;
+        if (alwaysStatus.isGranted) {
+          return LocationPermissionResult.granted;
+        }
+      } catch (_) {
+        // Fall through to foreground permission check.
       }
       final whenInUseStatus = await ph.Permission.locationWhenInUse.status;
       if (whenInUseStatus.isGranted) {
@@ -110,28 +118,36 @@ class PermissionHandlerLocationService implements LocationPermissionService {
   @override
   Future<LocationPermissionResult> requestAlwaysPermission() async {
     try {
-      final serviceStatus = await ph.Permission.location.serviceStatus;
-      if (serviceStatus == ph.ServiceStatus.disabled) {
-        return LocationPermissionResult.servicesDisabled;
+      try {
+        final serviceStatus = await ph.Permission.location.serviceStatus;
+        if (serviceStatus == ph.ServiceStatus.disabled) {
+          return LocationPermissionResult.servicesDisabled;
+        }
+      } catch (_) {
+        // Continue requesting permission if serviceStatus isn't supported.
       }
       // First request foreground ("While using the app") permission.
       final status = await ph.Permission.locationWhenInUse.request();
       if (status.isGranted) {
-        final alreadyAlways = await ph.Permission.locationAlways.isGranted;
-        if (alreadyAlways) {
-          return LocationPermissionResult.granted;
-        }
-        // On Android 10+, request background ("Allow all the time") separately.
-        final bgStatus = await ph.Permission.locationAlways.request();
-        if (bgStatus.isGranted) {
-          return LocationPermissionResult.granted;
+        try {
+          final alreadyAlways = await ph.Permission.locationAlways.isGranted;
+          if (alreadyAlways) {
+            return LocationPermissionResult.granted;
+          }
+          // On Android 10+, request background ("Allow all the time") separately.
+          final bgStatus = await ph.Permission.locationAlways.request();
+          if (bgStatus.isGranted) {
+            return LocationPermissionResult.granted;
+          }
+        } catch (_) {
+          // If background request fails/unsupported, still allow foreground online.
         }
         // If user granted "While using the app", allow going online instead of
         // keeping the rider stuck offline on Android 11+ devices.
         if (await ph.Permission.locationWhenInUse.status.isGranted) {
           return LocationPermissionResult.whileInUseGranted;
         }
-        return _mapStatus(bgStatus);
+        return LocationPermissionResult.whileInUseGranted;
       }
       return _mapStatus(status);
     } catch (_) {

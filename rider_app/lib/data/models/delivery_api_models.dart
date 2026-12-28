@@ -94,13 +94,14 @@ class DeliveryAuthRiderDto {
   final bool isVerified;
 
   factory DeliveryAuthRiderDto.fromJson(Map<String, dynamic> json) {
+    final map = _unwrapEnvelopeKeys(json, const ['rider', 'partner', 'profile', 'data']);
     return DeliveryAuthRiderDto(
-      id: (json['id'] as String?) ?? '',
-      restaurantId: (json['restaurantId'] as String?) ?? '',
-      phone: (json['phone'] as String?) ?? '',
-      name: (json['name'] as String?) ?? '',
-      status: DeliveryPartnerStatus.fromApi(json['status'] as String?),
-      isVerified: (json['isVerified'] as bool?) ?? false,
+      id: _parseString(map['id']) ?? '',
+      restaurantId: _parseString(map['restaurantId']) ?? '',
+      phone: _parseString(map['phone']) ?? '',
+      name: _parseString(map['name']) ?? '',
+      status: DeliveryPartnerStatus.fromApi(_parseString(map['status'])),
+      isVerified: _parseBool(map['isVerified']) ?? false,
     );
   }
 }
@@ -117,12 +118,22 @@ class VerifyOtpResponse {
   final DeliveryAuthRiderDto rider;
 
   factory VerifyOtpResponse.fromJson(Map<String, dynamic> json) {
+    final root = json['data'] is Map<String, dynamic>
+        ? json['data'] as Map<String, dynamic>
+        : json;
+    final riderMap = root['rider'] is Map<String, dynamic>
+        ? root['rider'] as Map<String, dynamic>
+        : (json['rider'] is Map<String, dynamic>
+            ? json['rider'] as Map<String, dynamic>
+            : <String, dynamic>{});
     return VerifyOtpResponse(
-      accessToken: (json['accessToken'] as String?) ?? '',
-      expiresIn: (json['expiresIn'] as num?)?.toInt() ?? 2592000,
-      rider: DeliveryAuthRiderDto.fromJson(
-        json['rider'] as Map<String, dynamic>,
-      ),
+      accessToken: _parseString(root['accessToken']) ??
+          _parseString(json['accessToken']) ??
+          '',
+      expiresIn: _parseInt(root['expiresIn']) ??
+          _parseInt(json['expiresIn']) ??
+          2592000,
+      rider: DeliveryAuthRiderDto.fromJson(riderMap),
     );
   }
 }
@@ -159,20 +170,21 @@ class DeliveryPartnerProfileDto {
   final DateTime? lastLocationAt;
 
   factory DeliveryPartnerProfileDto.fromJson(Map<String, dynamic> json) {
+    final map = _unwrapEnvelopeKeys(json, const ['rider', 'partner', 'profile', 'data']);
     return DeliveryPartnerProfileDto(
-      id: (json['id'] as String?) ?? '',
-      restaurantId: (json['restaurantId'] as String?) ?? '',
-      phone: (json['phone'] as String?) ?? '',
-      name: (json['name'] as String?) ?? '',
-      photoUrl: json['photoUrl'] as String?,
-      vehicleType: json['vehicleType'] as String?,
-      vehicleNumber: json['vehicleNumber'] as String?,
-      status: DeliveryPartnerStatus.fromApi(json['status'] as String?),
-      isVerified: (json['isVerified'] as bool?) ?? false,
-      isActive: (json['isActive'] as bool?) ?? true,
-      lastLatitude: (json['lastLatitude'] as num?)?.toDouble(),
-      lastLongitude: (json['lastLongitude'] as num?)?.toDouble(),
-      lastLocationAt: _parseDate(json['lastLocationAt']),
+      id: _parseString(map['id']) ?? '',
+      restaurantId: _parseString(map['restaurantId']) ?? '',
+      phone: _parseString(map['phone']) ?? '',
+      name: _parseString(map['name']) ?? '',
+      photoUrl: _parseString(map['photoUrl']),
+      vehicleType: _parseString(map['vehicleType']),
+      vehicleNumber: _parseString(map['vehicleNumber']),
+      status: DeliveryPartnerStatus.fromApi(_parseString(map['status'])),
+      isVerified: _parseBool(map['isVerified']) ?? false,
+      isActive: _parseBool(map['isActive']) ?? true,
+      lastLatitude: _parseDouble(map['lastLatitude']),
+      lastLongitude: _parseDouble(map['lastLongitude']),
+      lastLocationAt: _parseDate(map['lastLocationAt']),
     );
   }
 }
@@ -414,6 +426,36 @@ int? _parseInt(dynamic value) {
   if (value is num) return value.toInt();
   if (value is String) return int.tryParse(value.trim());
   return null;
+}
+
+String? _parseString(dynamic value) {
+  if (value == null) return null;
+  final str = value.toString().trim();
+  return str.isEmpty ? null : str;
+}
+
+bool? _parseBool(dynamic value) {
+  if (value is bool) return value;
+  if (value is num) return value != 0;
+  if (value is String) {
+    final norm = value.trim().toLowerCase();
+    if (norm == 'true' || norm == '1') return true;
+    if (norm == 'false' || norm == '0') return false;
+  }
+  return null;
+}
+
+Map<String, dynamic> _unwrapEnvelopeKeys(
+  Map<String, dynamic> json,
+  List<String> keys,
+) {
+  for (final key in keys) {
+    final inner = json[key];
+    if (inner is Map<String, dynamic>) {
+      return inner;
+    }
+  }
+  return json;
 }
 
 Map<String, dynamic> _unwrapDeliveryEnvelope(

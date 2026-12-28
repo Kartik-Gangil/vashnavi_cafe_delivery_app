@@ -7,8 +7,22 @@ import 'package:rider_app/core/widgets/brand_illustrations.dart';
 import 'package:rider_app/data/mock/rider_state_notifier.dart';
 
 // @req UI-PROF-01 @req FR-PROF-01..03 @req DEC-11 @req FR-AUTH-09 @req FR-AUTH-10 Part 3 · 3 & 3 · 5 Profile & Logout
-class ProfileScreen extends ConsumerWidget {
+class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
+
+  @override
+  ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends ConsumerState<ProfileScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.read(riderStateProvider.notifier).refreshProfileAsync();
+    });
+  }
 
   Future<void> _showLogoutSheet(BuildContext context, WidgetRef ref) async {
     final state = ref.read(riderStateProvider);
@@ -80,7 +94,7 @@ class ProfileScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final state = ref.watch(riderStateProvider);
     final rider = state.rider;
 
@@ -101,6 +115,40 @@ class ProfileScreen extends ConsumerWidget {
         child: ListView(
           padding: const EdgeInsets.all(AppSpacing.md),
         children: [
+          if (state.lastApiError != null && rider.id.isEmpty) ...[
+            Container(
+              padding: const EdgeInsets.all(AppSpacing.sm),
+              decoration: BoxDecoration(
+                color: AppColors.warningBg,
+                borderRadius: BorderRadius.circular(AppRadii.md),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.info_outline_rounded,
+                    color: AppColors.warningText,
+                    size: 18,
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Expanded(
+                    child: Text(
+                      state.lastApiError!,
+                      style: AppTypography.caption.copyWith(
+                        color: AppColors.warningText,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => ref
+                        .read(riderStateProvider.notifier)
+                        .refreshProfileAsync(),
+                    child: const Text('Retry'),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+          ],
           Container(
             padding: const EdgeInsets.all(AppSpacing.md),
             decoration: BoxDecoration(
