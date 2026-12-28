@@ -163,12 +163,12 @@ class _OrderDetailsScreenState extends ConsumerState<OrderDetailsScreen> {
       case OrderStatus.reachedRestaurant:
         return BottomActionBar(
           primaryLabel: 'Confirm Pickup',
-          onPrimary: () => context.push(RoutePaths.pickupConfirmation),
+          onPrimary: () => context.push(RoutePaths.pickupConfirmationFor(order.id)),
         );
       case OrderStatus.pickedUp:
         return BottomActionBar(
           primaryLabel: 'Navigate to Customer',
-          onPrimary: () => context.push(RoutePaths.navigateCustomer),
+          onPrimary: () => context.push(RoutePaths.navigateCustomerFor(order.id)),
         );
       case OrderStatus.reachedCustomer:
         return BottomActionBar(

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:rider_app/core/router/route_paths.dart';
 import 'package:rider_app/core/widgets/app_shell.dart';
+import 'package:rider_app/data/mock/rider_state_notifier.dart';
 import 'package:rider_app/features/auth/screens/account_inactive_screen.dart';
 import 'package:rider_app/features/auth/screens/force_update_screen.dart';
 import 'package:rider_app/features/auth/screens/login_screen.dart';
@@ -34,10 +35,56 @@ import 'package:rider_app/features/support/screens/support_chat_screen.dart';
 
 final _rootNavigatorKey = GlobalKey<NavigatorState>();
 
+/// Shared post-auth destination helper so SplashScreen and OtpVerificationScreen
+/// apply the exact same onboarding/battery-guide rule.
+String homeOrOnboardingRoute(RiderAppState state) =>
+    state.batteryGuideDismissed ? RoutePaths.home : RoutePaths.batteryGuide;
+
+class _RouterRefreshNotifier extends ChangeNotifier {
+  void refresh() => notifyListeners();
+}
+
 final appRouterProvider = Provider<GoRouter>((ref) {
+  final refreshNotifier = _RouterRefreshNotifier();
+  ref.listen<RiderAppState>(riderStateProvider, (prev, next) {
+    if (prev?.isAuthenticated != next.isAuthenticated ||
+        prev?.accountInactive != next.accountInactive ||
+        prev?.forceUpdateRequired != next.forceUpdateRequired) {
+      refreshNotifier.refresh();
+    }
+  });
+  ref.onDispose(refreshNotifier.dispose);
+
   return GoRouter(
     navigatorKey: _rootNavigatorKey,
     initialLocation: RoutePaths.splash,
+    refreshListenable: refreshNotifier,
+    redirect: (_, state) {
+      final appState = ref.read(riderStateProvider);
+      final loc = state.matchedLocation;
+
+      if (appState.forceUpdateRequired && loc != RoutePaths.forceUpdate) {
+        return RoutePaths.forceUpdate;
+      }
+      if (appState.accountInactive && loc != RoutePaths.accountInactive) {
+        return RoutePaths.accountInactive;
+      }
+
+      const publicRoutes = {
+        RoutePaths.splash,
+        RoutePaths.login,
+        RoutePaths.otp,
+        RoutePaths.accountInactive,
+        RoutePaths.forceUpdate,
+      };
+      final isPublic =
+          publicRoutes.contains(loc) || loc.startsWith('/legal/');
+
+      if (!appState.isAuthenticated && !isPublic) {
+        return RoutePaths.login;
+      }
+      return null;
+    },
     routes: [
       GoRoute(
         path: RoutePaths.splash,
@@ -144,6 +191,27 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         parentNavigatorKey: _rootNavigatorKey,
         builder: (_, state) => NavigateRestaurantScreen(
           orderId: state.pathParameters['orderId']!,
+        ),
+      ),
+      GoRoute(
+        path: '/orders/:orderId/reached-restaurant',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (_, state) => ReachedRestaurantScreen(
+          orderId: state.pathParameters['orderId'],
+        ),
+      ),
+      GoRoute(
+        path: '/orders/:orderId/pickup-confirmation',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (_, state) => PickupConfirmationScreen(
+          orderId: state.pathParameters['orderId'],
+        ),
+      ),
+      GoRoute(
+        path: '/orders/:orderId/navigate-customer',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (_, state) => NavigateCustomerScreen(
+          orderId: state.pathParameters['orderId'],
         ),
       ),
       GoRoute(

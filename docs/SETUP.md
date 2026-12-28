@@ -13,6 +13,8 @@ flutter run
 
 ## 2. Dev Test Flows (Mock Mode)
 
+> **Note:** `appConfigProvider` in `rider_app/lib/core/config/app_config.dart` currently defaults to live API mode (`useLiveApiOverride: true`). Override `useLiveApiOverride: false` to run the mock flows below. `batteryGuideDismissed` is currently in-memory only.
+
 - **Login (`UI-LOGIN-01`):**
   - `9876543210` (or any 10-digit number except the test error numbers below) → proceeds to 6-digit OTP screen.
   - `9999900000` → triggers unregistered number inline error (`FR-AUTH-02`).

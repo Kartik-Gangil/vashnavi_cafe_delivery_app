@@ -127,7 +127,7 @@ class DeliverySuccessScreen extends ConsumerWidget {
             : 'Back to Dashboard',
         onPrimary: () {
           if (nextStop != null) {
-            context.pushReplacement(RoutePaths.navigateCustomer);
+            context.pushReplacement(RoutePaths.navigateCustomerFor(nextStop.id));
           } else {
             context.go(RoutePaths.home);
           }

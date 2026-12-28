@@ -48,6 +48,8 @@ class _EarningsSummaryScreenState extends ConsumerState<EarningsSummaryScreen> {
         .where((o) => _inRange(o, nowUtc) && o.earnings.total > 0)
         .toList();
 
+    final deliveredCount =
+        orders.where((o) => o.status == OrderStatus.delivered).length;
     final totalEarned =
         orders.fold<double>(0, (sum, o) => sum + o.earnings.total);
 
@@ -108,7 +110,7 @@ class _EarningsSummaryScreenState extends ConsumerState<EarningsSummaryScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '${orders.length} deliveries',
+                  '$deliveredCount deliveries',
                   style: AppTypography.body.copyWith(
                     color: AppColors.onPrimary.withValues(alpha: 0.9),
                   ),

@@ -74,7 +74,7 @@ class OrderAcceptedScreen extends ConsumerWidget {
                   children: [
                     Text('Restaurant', style: AppTypography.caption),
                     const SizedBox(height: 4),
-                    Text(config.restaurantName, style: AppTypography.title),
+                    Text(order?.restaurantName ?? config.restaurantName, style: AppTypography.title),
                     if (order != null) ...[
                       const SizedBox(height: 4),
                       Text(

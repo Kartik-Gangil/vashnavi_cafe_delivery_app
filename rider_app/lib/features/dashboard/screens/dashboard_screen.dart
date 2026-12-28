@@ -101,9 +101,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       case OrderStatus.accepted:
         context.push(RoutePaths.navigateRestaurant(order.id));
       case OrderStatus.reachedRestaurant:
-        context.push(RoutePaths.pickupConfirmation);
+        context.push(RoutePaths.pickupConfirmationFor(order.id));
       case OrderStatus.pickedUp:
-        context.push(RoutePaths.navigateCustomer);
+        context.push(RoutePaths.navigateCustomerFor(order.id));
       case OrderStatus.reachedCustomer:
         context.push(RoutePaths.deliveryOtp(order.id));
       default:
@@ -114,6 +114,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(riderStateProvider);
+    final nowUtc = ref.watch(appClockProvider).nowUtc();
     final isOnline = state.workStatus == WorkStatus.online;
     final currentOrder = state.currentOrder;
     final moreCount = (state.heldOrders.length - 1).clamp(0, 1);
@@ -249,7 +250,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                                     ),
                                     const SizedBox(height: 4),
                                     Text(
-                                      '${state.completedTodayCount}',
+                                      '${state.completedTodayCountAt(nowUtc)}',
                                       style: AppTypography.h2,
                                     ),
                                   ],
@@ -266,7 +267,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                                     const SizedBox(height: 4),
                                     Text(
                                       AppFormatters.currency(
-                                        state.earningsToday,
+                                        state.earningsTodayAt(nowUtc),
                                       ),
                                       style: AppTypography.h2.copyWith(
                                         color: AppColors.primary,
@@ -316,7 +317,7 @@ class _ActiveDeliveryCard extends StatelessWidget {
                     Text('No active delivery', style: AppTypography.bodyMedium),
                     const SizedBox(height: 2),
                     Text(
-                      'Go online to start receiving orders',
+                      'Waiting for new orders',
                       style: AppTypography.caption,
                     ),
                   ],
