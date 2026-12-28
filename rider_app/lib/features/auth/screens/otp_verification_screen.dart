@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:rider_app/core/constants/order_constants.dart';
+import 'package:rider_app/core/router/app_router.dart';
 import 'package:rider_app/core/router/route_paths.dart';
 import 'package:rider_app/core/theme/app_tokens.dart';
 import 'package:rider_app/core/utils/formatters.dart';
@@ -94,15 +95,22 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
       return;
     }
     setState(() => _errorMessage = null);
-    if (!ref.read(riderStateProvider).batteryGuideDismissed) {
-      context.go(RoutePaths.batteryGuide);
-    } else {
-      context.go(RoutePaths.home);
-    }
+    context.go(homeOrOnboardingRoute(ref.read(riderStateProvider)));
   }
 
-  void _resend() {
+  Future<void> _resend() async {
     if (_secondsLeft > 0) return;
+    final state = ref.read(riderStateProvider);
+    final res = await ref
+        .read(riderStateProvider.notifier)
+        .sendLoginOtpAsync(state.pendingMobileDigits);
+    if (!mounted) return;
+    if (!res.success) {
+      setState(() {
+        _errorMessage = res.errorMessage ?? 'Unable to resend OTP.';
+      });
+      return;
+    }
     setState(() {
       _secondsLeft = ref.read(appConfigProvider).loginResendCooldownSec;
       _errorMessage = null;
@@ -227,12 +235,14 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                   child: const Text('Change Mobile Number'),
                 ),
               ),
-              const SizedBox(height: AppSpacing.md),
-              Text(
-                'Demo OTP: enter any 6 digits (e.g. 123456) • 000000 simulates invalid OTP',
-                style: AppTypography.caption,
-                textAlign: TextAlign.center,
-              ),
+              if (!ref.watch(appConfigProvider).isLiveApiEnabled) ...[
+                const SizedBox(height: AppSpacing.md),
+                Text(
+                  'Demo OTP: enter any 6 digits (e.g. 123456) • 000000 simulates invalid OTP',
+                  style: AppTypography.caption,
+                  textAlign: TextAlign.center,
+                ),
+              ],
             ],
           ),
         ),

@@ -76,7 +76,11 @@ class _AssignedOrdersScreenState extends ConsumerState<AssignedOrdersScreen> {
     final state = ref.watch(riderStateProvider);
     final orders = _statusFilter == null
         ? state.heldOrders
-        : state.heldOrders.where((o) => o.status == _statusFilter).toList();
+        : (_statusFilter == OrderStatus.pickedUp
+            ? state.pickedUpOrders
+            : state.heldOrders
+                .where((o) => o.status == _statusFilter)
+                .toList());
 
     return Scaffold(
       appBar: AppBar(

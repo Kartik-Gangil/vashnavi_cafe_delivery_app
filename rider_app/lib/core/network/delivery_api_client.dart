@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:rider_app/core/config/app_config.dart';
@@ -80,7 +79,6 @@ class DeliveryApiClient {
           body: jsonEncode({'idToken': idToken}),
         )
         .timeout(_requestTimeout);
-    debugPrint('API_STATUS: ${response.statusCode} | BODY: ${response.body}');
     return VerifyOtpResponse.fromJson(_decodeObject(response));
   }
 
@@ -104,9 +102,6 @@ class DeliveryApiClient {
           headers: await _headers(authRequired: true),
         )
         .timeout(_requestTimeout);
-    debugPrint(
-      'PROFILE_STATUS: ${response.statusCode} | BODY: ${response.body}',
-    );
     return DeliveryPartnerProfileDto.fromJson(_decodeObject(response));
   }
 
@@ -129,9 +124,6 @@ class DeliveryApiClient {
           body: jsonEncode({'status': status.apiValue}),
         )
         .timeout(_requestTimeout);
-    debugPrint(
-      'UPDATE_STATUS(${status.apiValue}): ${response.statusCode} | BODY: ${response.body}',
-    );
     return StatusUpdateResponse.fromJson(_decodeObject(response));
   }
 
@@ -143,7 +135,6 @@ class DeliveryApiClient {
           headers: await _headers(authRequired: true),
         )
         .timeout(_requestTimeout);
-    debugPrint('LIST_ORDERS: ${response.statusCode} | BODY: ${response.body}');
     final data = _decodeObject(response);
     final rawList = (data['deliveries'] as List?) ??
         (data['orders'] as List?) ??
@@ -163,9 +154,6 @@ class DeliveryApiClient {
           headers: await _headers(authRequired: true),
         )
         .timeout(_requestTimeout);
-    debugPrint(
-      'ORDER_DETAIL($deliveryId): ${response.statusCode} | BODY: ${response.body}',
-    );
     return DeliveryDetailDto.fromJson(_decodeObject(response));
   }
 
@@ -183,9 +171,6 @@ class DeliveryApiClient {
           body: payload.isEmpty ? null : jsonEncode(payload),
         )
         .timeout(_requestTimeout);
-    debugPrint(
-      'ORDER_ACTION($deliveryId/${action.apiPath}): ${response.statusCode} | BODY: ${response.body}',
-    );
     return DeliveryActionResponse.fromJson(_decodeObject(response));
   }
 

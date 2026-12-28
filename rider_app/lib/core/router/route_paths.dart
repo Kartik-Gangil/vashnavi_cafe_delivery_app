@@ -22,6 +22,12 @@ class RoutePaths {
   static const String reachedRestaurant = '/orders/reached-restaurant';
   static const String pickupConfirmation = '/orders/pickup-confirmation';
   static const String navigateCustomer = '/orders/navigate-customer';
+  static String reachedRestaurantFor(String id) =>
+      '/orders/$id/reached-restaurant';
+  static String pickupConfirmationFor(String id) =>
+      '/orders/$id/pickup-confirmation';
+  static String navigateCustomerFor(String id) =>
+      '/orders/$id/navigate-customer';
   static String deliveryOtp(String id) => '/orders/$id/otp';
   static String deliverySuccess(String id) => '/orders/$id/success';
 

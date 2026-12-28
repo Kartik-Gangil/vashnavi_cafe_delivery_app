@@ -10,13 +10,21 @@ import 'package:rider_app/data/mock/rider_state_notifier.dart';
 
 // @req FR-FLOW-07 @req FR-STACK-03 Part 2 · 3 Reached Restaurant & N10 stacked arrival
 class ReachedRestaurantScreen extends ConsumerWidget {
-  const ReachedRestaurantScreen({super.key});
+  const ReachedRestaurantScreen({super.key, this.orderId});
+
+  final String? orderId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(riderStateProvider);
     final config = ref.watch(appConfigProvider);
     final accepted = state.acceptedOrders;
+    final firstOrder = (orderId != null
+            ? accepted.where((o) => o.id == orderId).firstOrNull
+            : null) ??
+        (accepted.isNotEmpty ? accepted.first : null);
+    final restName = firstOrder?.restaurantName ?? config.restaurantName;
+    final restAddress = firstOrder?.restaurantAddress ?? config.restaurantAddress;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Reached Restaurant')),
@@ -28,7 +36,7 @@ class ReachedRestaurantScreen extends ConsumerWidget {
             const StorefrontPlaceholderIllustration(),
             const SizedBox(height: AppSpacing.lg),
             Text(
-              'You have reached\n${config.restaurantName}',
+              'You have reached\n$restName',
               style: AppTypography.h2,
               textAlign: TextAlign.center,
             ),
@@ -43,7 +51,7 @@ class ReachedRestaurantScreen extends ConsumerWidget {
                     const SizedBox(width: AppSpacing.xs),
                     Expanded(
                       child: Text(
-                        config.restaurantAddress,
+                        restAddress,
                         style: AppTypography.body,
                       ),
                     ),
@@ -90,7 +98,7 @@ class ReachedRestaurantScreen extends ConsumerWidget {
                 ref
                     .read(riderStateProvider.notifier)
                     .markAllReachedRestaurant();
-                context.pushReplacement(RoutePaths.pickupConfirmation);
+                context.pushReplacement(firstOrder != null ? RoutePaths.pickupConfirmationFor(firstOrder.id) : RoutePaths.pickupConfirmation);
               },
       ),
     );

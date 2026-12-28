@@ -16,7 +16,9 @@ import 'package:rider_app/features/orders/widgets/quick_actions_row.dart';
 
 // @req UI-MAP-01 @req FR-STACK-06 @req FR-STACK-07 @req DEC-18 Part 2 · 5 Navigate to Customer
 class NavigateCustomerScreen extends ConsumerWidget {
-  const NavigateCustomerScreen({super.key});
+  const NavigateCustomerScreen({super.key, this.orderId});
+
+  final String? orderId;
 
   Future<void> _openMaps(
     BuildContext context,
@@ -40,7 +42,10 @@ class NavigateCustomerScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(riderStateProvider);
     final picked = state.pickedUpOrders;
-    final current = state.currentStop;
+    final current = (orderId != null
+            ? picked.where((o) => o.id == orderId).firstOrNull
+            : null) ??
+        state.currentStop;
 
     if (current == null) {
       return Scaffold(

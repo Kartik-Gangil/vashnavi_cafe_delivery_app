@@ -173,28 +173,32 @@ class RiderAppState {
   int get unreadNotificationsCount =>
       notifications.where((n) => !n.isRead).length;
 
-  int get completedTodayCount => historyOrders
+  int get completedTodayCount => completedTodayCountAt(DateTime.now().toUtc());
+
+  int completedTodayCountAt(DateTime nowUtc) => historyOrders
       .where(
         (o) =>
-            o.status == OrderStatus.delivered && _isTodayIst(o.deliveredAt),
+            o.status == OrderStatus.delivered &&
+            _isTodayIst(o.deliveredAt, nowUtc),
       )
       .length;
 
-  double get earningsToday => historyOrders
+  double get earningsToday => earningsTodayAt(DateTime.now().toUtc());
+
+  double earningsTodayAt(DateTime nowUtc) => historyOrders
       .where(
         (o) =>
             (o.status == OrderStatus.delivered ||
                 o.status == OrderStatus.cancelled ||
                 o.status == OrderStatus.failed) &&
-            _isTodayIst(o.deliveredAt ?? o.cancelledAt ?? o.failedAt),
+            _isTodayIst(o.deliveredAt ?? o.cancelledAt ?? o.failedAt, nowUtc),
       )
       .fold(0.0, (sum, o) => sum + o.earnings.total);
 
-  bool _isTodayIst(DateTime? dt) {
+  bool _isTodayIst(DateTime? dt, DateTime nowUtc) {
     if (dt == null) return false;
     final ist = dt.toUtc().add(const Duration(hours: 5, minutes: 30));
-    final nowIst =
-        DateTime.now().toUtc().add(const Duration(hours: 5, minutes: 30));
+    final nowIst = nowUtc.toUtc().add(const Duration(hours: 5, minutes: 30));
     return ist.year == nowIst.year &&
         ist.month == nowIst.month &&
         ist.day == nowIst.day;
@@ -267,7 +271,21 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
             acceptedTermsVersion: config.termsVersion,
             accountInactive: false,
             forceUpdateRequired: false,
-            rider: MockSeedData.rider,
+            rider: config.isLiveApiEnabled
+                ? const RiderProfile(
+                    id: '',
+                    name: 'Delivery Partner',
+                    mobileNumber: '',
+                    vehicleType: 'Vehicle',
+                    vehicleModel: 'Delivery Vehicle',
+                    vehicleRegNumber: '—',
+                    isEv: false,
+                    isVerified: false,
+                    accountStatus: AccountStatus.active,
+                    partnerStatus: DeliveryPartnerStatus.offline,
+                    isActive: true,
+                  )
+                : MockSeedData.rider,
             workStatus: WorkStatus.offline,
             locationPermission: LocationPermissionLevel.notAsked,
             batteryGuideDismissed: false,
@@ -280,8 +298,12 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
             historyOrders: config.isLiveApiEnabled
                 ? const []
                 : MockSeedData.initialHistoryOrders(clock.nowUtc(), config),
-            notifications: MockSeedData.initialNotifications(clock.nowUtc()),
-            messages: MockSeedData.initialMessages(clock.nowUtc()),
+            notifications: config.isLiveApiEnabled
+                ? const []
+                : MockSeedData.initialNotifications(clock.nowUtc()),
+            messages: config.isLiveApiEnabled
+                ? const []
+                : MockSeedData.initialMessages(clock.nowUtc()),
           ),
         );
 
@@ -369,15 +391,13 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
         accountInactive: false,
         rider: profile,
         workStatus: workStatus,
-        locationPermission: workStatus == WorkStatus.online
-            ? LocationPermissionLevel.alwaysGranted
-            : state.locationPermission,
         clearLastApiError: true,
       );
       await syncLocationPermissionAsync();
       await refreshOrdersAsync();
       await registerPushTokenAsync();
-      if (workStatus == WorkStatus.online) {
+      if (workStatus == WorkStatus.online &&
+          state.hasLocationPermissionForOnline) {
         _startLocationPingLoop();
       }
     } on DeliveryApiException catch (e) {
@@ -602,12 +622,20 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
       if (!mounted) return;
       final inactive = !profile.isActive ||
           profile.partnerStatus == DeliveryPartnerStatus.suspended;
+      final nextWorkStatus =
+          inactive ? WorkStatus.offline : profile.derivedWorkStatus;
       state = state.copyWith(
         rider: profile,
         accountInactive: inactive,
-        workStatus: inactive ? WorkStatus.offline : profile.derivedWorkStatus,
+        workStatus: nextWorkStatus,
         clearLastApiError: true,
       );
+      if (nextWorkStatus == WorkStatus.online &&
+          state.hasLocationPermissionForOnline) {
+        _startLocationPingLoop();
+      } else {
+        _stopLocationPingLoop();
+      }
     } on DeliveryApiException catch (e) {
       if (!mounted) return;
       _handleApiError(e);
@@ -770,6 +798,13 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
       tryGoOffline();
       return const ApiActionResult(success: true);
     }
+    if (!state.isOnlineConnectivity) {
+      return const ApiActionResult(
+        success: false,
+        errorCode: 'OFFLINE',
+        errorMessage: 'Connect to the internet to continue.',
+      );
+    }
     try {
       final resStatus = await repository!.updateAvailabilityStatus(
         DeliveryPartnerStatus.offline,
@@ -797,17 +832,26 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
   }
 
   void setConnectivity(bool online) {
-    if (online && !state.isOnlineConnectivity && state.pendingSyncCount > 0) {
-      // @req FR-OFF-03 Sync queued optimistic transitions
-      final synced = state.heldOrders
-          .map((o) => o.copyWith(pendingSync: false))
-          .toList();
-      state = state.copyWith(
-        isOnlineConnectivity: true,
-        pendingSyncCount: 0,
-        heldOrders: synced,
-      );
-      return;
+    final wasOffline = !state.isOnlineConnectivity;
+    if (online && wasOffline) {
+      if (_useLiveApi) {
+        state = state.copyWith(isOnlineConnectivity: true);
+        unawaited(refreshProfileAsync());
+        unawaited(refreshOrdersAsync());
+        return;
+      }
+      if (state.pendingSyncCount > 0) {
+        // @req FR-OFF-03 Sync queued optimistic transitions (mock mode)
+        final synced = state.heldOrders
+            .map((o) => o.copyWith(pendingSync: false))
+            .toList();
+        state = state.copyWith(
+          isOnlineConnectivity: true,
+          pendingSyncCount: 0,
+          heldOrders: synced,
+        );
+        return;
+      }
     }
     state = state.copyWith(isOnlineConnectivity: online);
   }
@@ -1124,6 +1168,13 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
       final ok = confirmPickup(deliveryId);
       return ApiActionResult(success: ok);
     }
+    if (!state.isOnlineConnectivity) {
+      return const ApiActionResult(
+        success: false,
+        errorCode: 'OFFLINE',
+        errorMessage: 'Connect to the internet to continue.',
+      );
+    }
     try {
       final coords = await _currentCoordsOrNull();
       final res = await repository!.executeOrderAction(
@@ -1192,6 +1243,13 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
       );
       state = state.copyWith(heldOrders: updated);
       return const ApiActionResult(success: true);
+    }
+    if (!state.isOnlineConnectivity) {
+      return const ApiActionResult(
+        success: false,
+        errorCode: 'OFFLINE',
+        errorMessage: 'Connect to the internet to continue.',
+      );
     }
     try {
       final coords = await _currentCoordsOrNull();
@@ -1264,6 +1322,13 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
 
   /// Ensures backend order is OUT_FOR_DELIVERY before entering DeliveryOtpScreen.
   Future<ApiActionResult> markReachedCustomerAsync(String deliveryId) async {
+    if (_useLiveApi && !state.isOnlineConnectivity) {
+      return const ApiActionResult(
+        success: false,
+        errorCode: 'OFFLINE',
+        errorMessage: 'Connect to the internet to continue.',
+      );
+    }
     final idx = state.heldOrders.indexWhere((o) => o.id == deliveryId);
     if (idx == -1) {
       return const ApiActionResult(
@@ -1622,7 +1687,7 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
     if (phone != null && phone.isNotEmpty) {
       return phone;
     }
-    return '+91 98765 43210';
+    return null;
   }
 
   // @req FR-NOTIF-01

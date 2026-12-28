@@ -21,14 +21,16 @@ class NavigateRestaurantScreen extends ConsumerWidget {
   Future<void> _openMaps(BuildContext context, WidgetRef ref) async {
     final config = ref.read(appConfigProvider);
     final pref = ref.read(riderStateProvider).preferredNavApp;
-    final query = Uri.encodeComponent(config.restaurantAddress);
+    final order = ref.read(riderStateProvider).heldOrders.where((o) => o.id == orderId).firstOrNull;
+    final address = order?.restaurantAddress ?? config.restaurantAddress;
+    final query = Uri.encodeComponent(address);
     final url = pref == PreferredNavApp.googleMaps
         ? 'https://www.google.com/maps/dir/?api=1&destination=$query'
         : 'geo:0,0?q=$query';
     final launched = await const UrlExternalLauncher().openUrl(url);
     if (!launched && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Destination: ${config.restaurantAddress}')),
+        SnackBar(content: Text('Destination: $address')),
       );
     }
   }
@@ -65,7 +67,7 @@ class NavigateRestaurantScreen extends ConsumerWidget {
               ),
             ),
             Text(
-              '${config.restaurantName} • ${AppFormatters.distanceKm(order.pickupDistanceKm)} away',
+              '${order.restaurantName ?? config.restaurantName} • ${AppFormatters.distanceKm(order.pickupDistanceKm)} away',
               style: const TextStyle(
                 color: AppColors.onPrimary,
                 fontSize: 12,
@@ -78,7 +80,7 @@ class NavigateRestaurantScreen extends ConsumerWidget {
         padding: const EdgeInsets.all(AppSpacing.md),
         children: [
           MapPreviewCard(
-            destinationLabel: config.restaurantName,
+            destinationLabel: order.restaurantName ?? config.restaurantName,
             isCustomerLeg: false,
           ),
           const SizedBox(height: AppSpacing.md),
@@ -118,7 +120,7 @@ class NavigateRestaurantScreen extends ConsumerWidget {
       ),
       bottomNavigationBar: BottomActionBar(
         primaryLabel: 'I Have Reached',
-        onPrimary: () => context.push(RoutePaths.reachedRestaurant),
+        onPrimary: () => context.push(RoutePaths.reachedRestaurantFor(order.id)),
         secondaryLabel: 'Open in Maps',
         onSecondary: () => _openMaps(context, ref),
       ),

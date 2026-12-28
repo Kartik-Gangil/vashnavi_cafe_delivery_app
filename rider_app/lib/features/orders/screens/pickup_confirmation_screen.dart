@@ -11,7 +11,9 @@ import 'package:rider_app/data/models/order.dart';
 
 // @req FR-FLOW-07 @req FR-STACK-04 Part 2 · 4 Pickup Confirmation (per-order when stacked)
 class PickupConfirmationScreen extends ConsumerStatefulWidget {
-  const PickupConfirmationScreen({super.key});
+  const PickupConfirmationScreen({super.key, this.orderId});
+
+  final String? orderId;
 
   @override
   ConsumerState<PickupConfirmationScreen> createState() =>
@@ -41,7 +43,7 @@ class _PickupConfirmationScreenState
         bottomNavigationBar: BottomActionBar(
           primaryLabel: 'Navigate to Customer',
           onPrimary: () =>
-              context.pushReplacement(RoutePaths.navigateCustomer),
+              context.pushReplacement(alreadyPicked.isNotEmpty ? RoutePaths.navigateCustomerFor(alreadyPicked.first.id) : RoutePaths.navigateCustomer),
         ),
       );
     }
@@ -61,7 +63,7 @@ class _PickupConfirmationScreenState
             ),
             child: Column(
               children: [
-                Text('Order Picked Up!', style: AppTypography.h2),
+                Text('Verify & Confirm Pickup', style: AppTypography.h2),
                 const SizedBox(height: 4),
                 Text(
                   'Verify the items and confirm pickup for each order.',
@@ -145,7 +147,7 @@ class _PickupConfirmationScreenState
                           .confirmPickupAsync(readyForPickup.first.id);
                       if (!context.mounted) return;
                       if (res.success) {
-                        context.pushReplacement(RoutePaths.navigateCustomer);
+                        context.pushReplacement(RoutePaths.navigateCustomerFor(readyForPickup.first.id));
                       } else {
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
@@ -162,7 +164,7 @@ class _PickupConfirmationScreenState
               ? BottomActionBar(
                   primaryLabel: 'Continue to Customer Route',
                   onPrimary: () =>
-                      context.pushReplacement(RoutePaths.navigateCustomer),
+                      context.pushReplacement(alreadyPicked.isNotEmpty ? RoutePaths.navigateCustomerFor(alreadyPicked.first.id) : RoutePaths.navigateCustomer),
                 )
               : null),
     );
