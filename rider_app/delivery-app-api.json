@@ -1,0 +1,241 @@
+{
+  "service": "restro-POS Delivery Partner App API",
+  "version": "1.0.0",
+  "baseUrl": "https://<your-vercel-domain>",
+  "contentType": "application/json",
+  "auth": {
+    "scheme": "Bearer JWT (HS256)",
+    "header": "Authorization: Bearer <accessToken>",
+    "tokenKind": "rider",
+    "role": "RIDER",
+    "expiresInSeconds": 2592000,
+    "flow": "Rider must already exist in DeliveryPartner table with isActive=true and status!=SUSPENDED. Verify phone via Firebase Phone Auth on Flutter client -> call POST /api/delivery/auth/verify-otp with Firebase idToken -> store returned accessToken in FlutterSecureStorage -> attach Authorization header on all protected endpoints."
+  },
+  "errorFormat": {
+    "error": {
+      "code": "ERROR_CODE",
+      "message": "Human readable error message",
+      "fieldErrors": {
+        "fieldName": ["Optional Zod validation error message"]
+      }
+    }
+  },
+  "endpoints": [
+    {
+      "id": "delivery_verify_otp",
+      "group": "auth",
+      "method": "POST",
+      "path": "/api/delivery/auth/verify-otp",
+      "authRequired": false,
+      "description": "Exchanges a Firebase Phone Auth ID token for a scoped 30-day rider bearer JWT. Rejects unknown, inactive, or suspended riders.",
+      "requestBody": {
+        "idToken": "string (required, min 10 chars, Firebase ID token)"
+      },
+      "responseExample": {
+        "accessToken": "<jwt>",
+        "expiresIn": 2592000,
+        "rider": {
+          "id": "clx_rider...",
+          "restaurantId": "clx_rest...",
+          "phone": "+919811122233",
+          "name": "Amit Kumar",
+          "status": "OFFLINE",
+          "isVerified": true
+        }
+      },
+      "errorCodes": [400, 401, 403, 404]
+    },
+    {
+      "id": "delivery_logout",
+      "group": "auth",
+      "method": "POST",
+      "path": "/api/delivery/auth/logout",
+      "authRequired": true,
+      "description": "Stateless logout acknowledgement; client should delete stored accessToken from FlutterSecureStorage.",
+      "requestBody": null,
+      "responseExample": {
+        "ok": true
+      },
+      "errorCodes": [401, 403]
+    },
+    {
+      "id": "delivery_get_profile",
+      "group": "profile",
+      "method": "GET",
+      "path": "/api/delivery/profile",
+      "authRequired": true,
+      "description": "Returns the signed-in delivery partner's profile and current availability status.",
+      "requestBody": null,
+      "responseExample": {
+        "id": "clx_rider...",
+        "restaurantId": "clx_rest...",
+        "phone": "+919811122233",
+        "name": "Amit Kumar",
+        "photoUrl": null,
+        "vehicleType": "BIKE",
+        "vehicleNumber": "RJ20AB1234",
+        "status": "AVAILABLE",
+        "isVerified": true,
+        "isActive": true,
+        "lastLatitude": 25.19,
+        "lastLongitude": 75.84,
+        "lastLocationAt": "2026-12-25T11:25:00.000Z"
+      },
+      "errorCodes": [401, 403, 404]
+    },
+    {
+      "id": "delivery_update_status",
+      "group": "availability",
+      "method": "PATCH",
+      "path": "/api/delivery/status",
+      "authRequired": true,
+      "description": "Toggles rider availability between AVAILABLE and OFFLINE.",
+      "requestBody": {
+        "status": "AVAILABLE | OFFLINE (required)"
+      },
+      "responseExample": {
+        "id": "clx_rider...",
+        "status": "AVAILABLE"
+      },
+      "errorCodes": [400, 401, 403]
+    },
+    {
+      "id": "delivery_list_orders",
+      "group": "orders",
+      "method": "GET",
+      "path": "/api/delivery/orders",
+      "authRequired": true,
+      "description": "Lists deliveries assigned to the signed-in rider (and/or eligible active assignments).",
+      "requestBody": null,
+      "responseExample": {
+        "deliveries": [
+          {
+            "id": "clx_del...",
+            "orderId": "clx_order...",
+            "restaurantId": "clx_rest...",
+            "status": "ASSIGNED",
+            "estimatedMinutes": null,
+            "distanceKm": null,
+            "assignedAt": "2026-12-25T11:20:00.000Z"
+          }
+        ]
+      },
+      "errorCodes": [401, 403]
+    },
+    {
+      "id": "delivery_get_order_detail",
+      "group": "orders",
+      "method": "GET",
+      "path": "/api/delivery/orders/{deliveryId}",
+      "authRequired": true,
+      "description": "Returns details for a specific delivery assigned to the signed-in rider.",
+      "pathParams": {
+        "deliveryId": "string (OrderDelivery id)"
+      },
+      "requestBody": null,
+      "responseExample": {
+        "id": "clx_del...",
+        "orderId": "clx_order...",
+        "status": "ASSIGNED",
+        "assignedAt": "2026-12-25T11:20:00.000Z",
+        "acceptedAt": null,
+        "pickedUpAt": null,
+        "outForDeliveryAt": null,
+        "deliveredAt": null,
+        "failedAt": null,
+        "failureReason": null
+      },
+      "errorCodes": [401, 403, 404]
+    },
+    {
+      "id": "delivery_order_action",
+      "group": "orders",
+      "method": "POST",
+      "path": "/api/delivery/orders/{deliveryId}/{action}",
+      "authRequired": true,
+      "description": "Executes a validated delivery lifecycle transition: accept (ASSIGNED->ACCEPTED), pickup (ACCEPTED->PICKED_UP), out-for-delivery (PICKED_UP->OUT_FOR_DELIVERY), deliver (OUT_FOR_DELIVERY->DELIVERED, checks 4-digit OTP hash if configured), fail (sets FAILED with reason).",
+      "pathParams": {
+        "deliveryId": "string (OrderDelivery id)",
+        "action": "accept | pickup | out-for-delivery | deliver | fail"
+      },
+      "requestBody": {
+        "otp": "string (optional, 4 digits, used on deliver when deliveryOtpHash is set)",
+        "codCollected": "boolean (optional, used on deliver for COD orders)",
+        "reason": "string (optional, 1..200 chars, used on fail)",
+        "note": "string (optional, max 500 chars)",
+        "latitude": "number (optional, -90..90)",
+        "longitude": "number (optional, -180..180)"
+      },
+      "responseExample": {
+        "id": "clx_del...",
+        "status": "ACCEPTED",
+        "acceptedAt": "2026-12-25T11:21:00.000Z"
+      },
+      "errorCodes": [400, 401, 403, 404, 409]
+    },
+    {
+      "id": "delivery_update_location",
+      "group": "tracking",
+      "method": "POST",
+      "path": "/api/delivery/location",
+      "authRequired": true,
+      "description": "Updates the rider's latest GPS coordinates (lastLatitude, lastLongitude, lastLocationAt).",
+      "requestBody": {
+        "latitude": "number (required, -90..90)",
+        "longitude": "number (required, -180..180)"
+      },
+      "responseExample": {
+        "ok": true,
+        "latitude": 25.19,
+        "longitude": 75.84
+      },
+      "errorCodes": [400, 401, 403]
+    },
+    {
+      "id": "delivery_register_push_token",
+      "group": "notifications",
+      "method": "POST",
+      "path": "/api/delivery/push-tokens",
+      "authRequired": true,
+      "description": "Registers or updates a push notification token for the rider's device.",
+      "requestBody": {
+        "deviceId": "string (required, 1..120 chars)",
+        "expoPushToken": "string (required, 1..255 chars)",
+        "platform": "ios | android",
+        "appVersion": "string (required, 1..40 chars)",
+        "locale": "string (optional, default: en-IN)"
+      },
+      "responseExample": {
+        "ok": true
+      },
+      "errorCodes": [400, 401, 403]
+    }
+  ],
+  "enums": {
+    "DeliveryPartnerStatus": ["AVAILABLE", "BUSY", "OFFLINE", "SUSPENDED"],
+    "DeliveryStatus": [
+      "UNASSIGNED",
+      "ASSIGNED",
+      "ACCEPTED",
+      "PICKED_UP",
+      "OUT_FOR_DELIVERY",
+      "DELIVERED",
+      "FAILED",
+      "CANCELLED"
+    ],
+    "DeliveryAction": [
+      "accept",
+      "pickup",
+      "out-for-delivery",
+      "deliver",
+      "fail"
+    ]
+  },
+  "lifecycleTransitions": {
+    "accept": "ASSIGNED -> ACCEPTED",
+    "pickup": "ACCEPTED -> PICKED_UP",
+    "out-for-delivery": "PICKED_UP -> OUT_FOR_DELIVERY",
+    "deliver": "OUT_FOR_DELIVERY -> DELIVERED",
+    "fail": "ASSIGNED | ACCEPTED | PICKED_UP | OUT_FOR_DELIVERY -> FAILED"
+  }
+}

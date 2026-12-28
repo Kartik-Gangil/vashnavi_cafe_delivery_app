@@ -1,0 +1,473 @@
+// Models and enums matching delivery-app-api.json v1.0.0
+
+enum DeliveryPartnerStatus {
+  available('AVAILABLE'),
+  busy('BUSY'),
+  offline('OFFLINE'),
+  suspended('SUSPENDED');
+
+  const DeliveryPartnerStatus(this.apiValue);
+  final String apiValue;
+
+  static DeliveryPartnerStatus fromApi(String? value) {
+    switch (value?.toUpperCase()) {
+      case 'AVAILABLE':
+        return DeliveryPartnerStatus.available;
+      case 'BUSY':
+        return DeliveryPartnerStatus.busy;
+      case 'SUSPENDED':
+        return DeliveryPartnerStatus.suspended;
+      case 'OFFLINE':
+      default:
+        return DeliveryPartnerStatus.offline;
+    }
+  }
+}
+
+enum DeliveryStatus {
+  unassigned('UNASSIGNED'),
+  assigned('ASSIGNED'),
+  accepted('ACCEPTED'),
+  pickedUp('PICKED_UP'),
+  outForDelivery('OUT_FOR_DELIVERY'),
+  delivered('DELIVERED'),
+  failed('FAILED'),
+  cancelled('CANCELLED');
+
+  const DeliveryStatus(this.apiValue);
+  final String apiValue;
+
+  static DeliveryStatus fromApi(
+    String? value, {
+    DeliveryStatus fallback = DeliveryStatus.assigned,
+  }) {
+    final normalized = value?.trim().toUpperCase().replaceAll('-', '_');
+    switch (normalized) {
+      case 'UNASSIGNED':
+        return DeliveryStatus.unassigned;
+      case 'ASSIGNED':
+        return DeliveryStatus.assigned;
+      case 'ACCEPTED':
+        return DeliveryStatus.accepted;
+      case 'PICKED_UP':
+        return DeliveryStatus.pickedUp;
+      case 'OUT_FOR_DELIVERY':
+        return DeliveryStatus.outForDelivery;
+      case 'DELIVERED':
+        return DeliveryStatus.delivered;
+      case 'FAILED':
+        return DeliveryStatus.failed;
+      case 'CANCELLED':
+        return DeliveryStatus.cancelled;
+      default:
+        return fallback;
+    }
+  }
+}
+
+enum DeliveryAction {
+  accept('accept'),
+  pickup('pickup'),
+  outForDelivery('out-for-delivery'),
+  deliver('deliver'),
+  fail('fail');
+
+  const DeliveryAction(this.apiPath);
+  final String apiPath;
+}
+
+class DeliveryAuthRiderDto {
+  const DeliveryAuthRiderDto({
+    required this.id,
+    required this.restaurantId,
+    required this.phone,
+    required this.name,
+    required this.status,
+    required this.isVerified,
+  });
+
+  final String id;
+  final String restaurantId;
+  final String phone;
+  final String name;
+  final DeliveryPartnerStatus status;
+  final bool isVerified;
+
+  factory DeliveryAuthRiderDto.fromJson(Map<String, dynamic> json) {
+    return DeliveryAuthRiderDto(
+      id: (json['id'] as String?) ?? '',
+      restaurantId: (json['restaurantId'] as String?) ?? '',
+      phone: (json['phone'] as String?) ?? '',
+      name: (json['name'] as String?) ?? '',
+      status: DeliveryPartnerStatus.fromApi(json['status'] as String?),
+      isVerified: (json['isVerified'] as bool?) ?? false,
+    );
+  }
+}
+
+class VerifyOtpResponse {
+  const VerifyOtpResponse({
+    required this.accessToken,
+    required this.expiresIn,
+    required this.rider,
+  });
+
+  final String accessToken;
+  final int expiresIn;
+  final DeliveryAuthRiderDto rider;
+
+  factory VerifyOtpResponse.fromJson(Map<String, dynamic> json) {
+    return VerifyOtpResponse(
+      accessToken: (json['accessToken'] as String?) ?? '',
+      expiresIn: (json['expiresIn'] as num?)?.toInt() ?? 2592000,
+      rider: DeliveryAuthRiderDto.fromJson(
+        json['rider'] as Map<String, dynamic>,
+      ),
+    );
+  }
+}
+
+class DeliveryPartnerProfileDto {
+  const DeliveryPartnerProfileDto({
+    required this.id,
+    required this.restaurantId,
+    required this.phone,
+    required this.name,
+    this.photoUrl,
+    this.vehicleType,
+    this.vehicleNumber,
+    required this.status,
+    required this.isVerified,
+    required this.isActive,
+    this.lastLatitude,
+    this.lastLongitude,
+    this.lastLocationAt,
+  });
+
+  final String id;
+  final String restaurantId;
+  final String phone;
+  final String name;
+  final String? photoUrl;
+  final String? vehicleType;
+  final String? vehicleNumber;
+  final DeliveryPartnerStatus status;
+  final bool isVerified;
+  final bool isActive;
+  final double? lastLatitude;
+  final double? lastLongitude;
+  final DateTime? lastLocationAt;
+
+  factory DeliveryPartnerProfileDto.fromJson(Map<String, dynamic> json) {
+    return DeliveryPartnerProfileDto(
+      id: (json['id'] as String?) ?? '',
+      restaurantId: (json['restaurantId'] as String?) ?? '',
+      phone: (json['phone'] as String?) ?? '',
+      name: (json['name'] as String?) ?? '',
+      photoUrl: json['photoUrl'] as String?,
+      vehicleType: json['vehicleType'] as String?,
+      vehicleNumber: json['vehicleNumber'] as String?,
+      status: DeliveryPartnerStatus.fromApi(json['status'] as String?),
+      isVerified: (json['isVerified'] as bool?) ?? false,
+      isActive: (json['isActive'] as bool?) ?? true,
+      lastLatitude: (json['lastLatitude'] as num?)?.toDouble(),
+      lastLongitude: (json['lastLongitude'] as num?)?.toDouble(),
+      lastLocationAt: _parseDate(json['lastLocationAt']),
+    );
+  }
+}
+
+class StatusUpdateResponse {
+  const StatusUpdateResponse({
+    required this.id,
+    required this.status,
+  });
+
+  final String id;
+  final DeliveryPartnerStatus status;
+
+  factory StatusUpdateResponse.fromJson(Map<String, dynamic> json) {
+    final map = _unwrapDeliveryEnvelope(json, extraKey: 'rider');
+    return StatusUpdateResponse(
+      id: (map['id'] as String?) ?? (json['id'] as String?) ?? '',
+      status: DeliveryPartnerStatus.fromApi(
+        (map['status'] as String?) ?? (json['status'] as String?),
+      ),
+    );
+  }
+}
+
+class DeliverySummaryDto {
+  const DeliverySummaryDto({
+    required this.id,
+    required this.orderId,
+    required this.restaurantId,
+    required this.status,
+    this.estimatedMinutes,
+    this.distanceKm,
+    this.assignedAt,
+    this.rawOrder,
+  });
+
+  final String id;
+  final String orderId;
+  final String restaurantId;
+  final DeliveryStatus status;
+  final int? estimatedMinutes;
+  final double? distanceKm;
+  final DateTime? assignedAt;
+  final Map<String, dynamic>? rawOrder;
+
+  factory DeliverySummaryDto.fromJson(Map<String, dynamic> json) {
+    final map = _unwrapDeliveryEnvelope(json);
+    return DeliverySummaryDto(
+      id: (map['id'] as String?) ?? '',
+      orderId: (map['orderId'] as String?) ?? '',
+      restaurantId: (map['restaurantId'] as String?) ?? '',
+      status: DeliveryStatus.fromApi(map['status'] as String?),
+      estimatedMinutes: _parseInt(map['estimatedMinutes']),
+      distanceKm: _parseDouble(map['distanceKm']),
+      assignedAt: _parseDate(map['assignedAt']),
+      rawOrder: _mergeOrderPayload(map),
+    );
+  }
+}
+
+class DeliveryDetailDto {
+  const DeliveryDetailDto({
+    required this.id,
+    required this.orderId,
+    required this.status,
+    this.assignedAt,
+    this.acceptedAt,
+    this.pickedUpAt,
+    this.outForDeliveryAt,
+    this.deliveredAt,
+    this.failedAt,
+    this.failureReason,
+    this.estimatedMinutes,
+    this.distanceKm,
+    this.rawOrder,
+  });
+
+  final String id;
+  final String orderId;
+  final DeliveryStatus status;
+  final DateTime? assignedAt;
+  final DateTime? acceptedAt;
+  final DateTime? pickedUpAt;
+  final DateTime? outForDeliveryAt;
+  final DateTime? deliveredAt;
+  final DateTime? failedAt;
+  final String? failureReason;
+  final int? estimatedMinutes;
+  final double? distanceKm;
+  final Map<String, dynamic>? rawOrder;
+
+  factory DeliveryDetailDto.fromJson(Map<String, dynamic> json) {
+    final map = _unwrapDeliveryEnvelope(json);
+    return DeliveryDetailDto(
+      id: (map['id'] as String?) ?? '',
+      orderId: (map['orderId'] as String?) ?? '',
+      status: DeliveryStatus.fromApi(map['status'] as String?),
+      assignedAt: _parseDate(map['assignedAt']),
+      acceptedAt: _parseDate(map['acceptedAt']),
+      pickedUpAt: _parseDate(map['pickedUpAt']),
+      outForDeliveryAt: _parseDate(map['outForDeliveryAt']),
+      deliveredAt: _parseDate(map['deliveredAt']),
+      failedAt: _parseDate(map['failedAt']),
+      failureReason: map['failureReason'] as String?,
+      estimatedMinutes: _parseInt(map['estimatedMinutes']),
+      distanceKm: _parseDouble(map['distanceKm']),
+      rawOrder: _mergeOrderPayload(map),
+    );
+  }
+}
+
+class DeliveryActionRequest {
+  const DeliveryActionRequest({
+    this.otp,
+    this.codCollected,
+    this.reason,
+    this.note,
+    this.latitude,
+    this.longitude,
+  });
+
+  final String? otp;
+  final bool? codCollected;
+  final String? reason;
+  final String? note;
+  final double? latitude;
+  final double? longitude;
+
+  Map<String, dynamic> toJson() {
+    final map = <String, dynamic>{};
+    if (otp != null) map['otp'] = otp;
+    if (codCollected != null) map['codCollected'] = codCollected;
+    if (reason != null) map['reason'] = reason;
+    if (note != null && note!.isNotEmpty) map['note'] = note;
+    if (latitude != null) map['latitude'] = latitude;
+    if (longitude != null) map['longitude'] = longitude;
+    return map;
+  }
+}
+
+class DeliveryActionResponse {
+  const DeliveryActionResponse({
+    required this.id,
+    required this.status,
+    this.hasExplicitStatus = true,
+    this.acceptedAt,
+    this.pickedUpAt,
+    this.outForDeliveryAt,
+    this.deliveredAt,
+    this.failedAt,
+    this.failureReason,
+  });
+
+  final String id;
+  final DeliveryStatus status;
+  final bool hasExplicitStatus;
+  final DateTime? acceptedAt;
+  final DateTime? pickedUpAt;
+  final DateTime? outForDeliveryAt;
+  final DateTime? deliveredAt;
+  final DateTime? failedAt;
+  final String? failureReason;
+
+  factory DeliveryActionResponse.fromJson(Map<String, dynamic> json) {
+    final map = _unwrapDeliveryEnvelope(json);
+    final rawStatus = map['status'] as String?;
+    return DeliveryActionResponse(
+      id: (map['id'] as String?) ?? '',
+      status: DeliveryStatus.fromApi(rawStatus),
+      hasExplicitStatus: rawStatus != null && rawStatus.trim().isNotEmpty,
+      acceptedAt: _parseDate(map['acceptedAt']),
+      pickedUpAt: _parseDate(map['pickedUpAt']),
+      outForDeliveryAt: _parseDate(map['outForDeliveryAt']),
+      deliveredAt: _parseDate(map['deliveredAt']),
+      failedAt: _parseDate(map['failedAt']),
+      failureReason: map['failureReason'] as String?,
+    );
+  }
+}
+
+class LocationUpdateResponse {
+  const LocationUpdateResponse({
+    required this.ok,
+    required this.latitude,
+    required this.longitude,
+  });
+
+  final bool ok;
+  final double latitude;
+  final double longitude;
+
+  factory LocationUpdateResponse.fromJson(Map<String, dynamic> json) {
+    return LocationUpdateResponse(
+      ok: (json['ok'] as bool?) ?? false,
+      latitude: (json['latitude'] as num).toDouble(),
+      longitude: (json['longitude'] as num).toDouble(),
+    );
+  }
+}
+
+class PushTokenRequest {
+  const PushTokenRequest({
+    required this.deviceId,
+    required this.expoPushToken,
+    required this.platform,
+    required this.appVersion,
+    this.locale = 'en-IN',
+  });
+
+  final String deviceId;
+  final String expoPushToken;
+  final String platform;
+  final String appVersion;
+  final String locale;
+
+  Map<String, dynamic> toJson() => {
+        'deviceId': deviceId,
+        'expoPushToken': expoPushToken,
+        'platform': platform,
+        'appVersion': appVersion,
+        'locale': locale,
+      };
+}
+
+DateTime? _parseDate(dynamic value) {
+  if (value is String && value.isNotEmpty) {
+    return DateTime.tryParse(value)?.toUtc();
+  }
+  return null;
+}
+
+double? _parseDouble(dynamic value) {
+  if (value is num) return value.toDouble();
+  if (value is String) return double.tryParse(value.trim());
+  return null;
+}
+
+int? _parseInt(dynamic value) {
+  if (value is num) return value.toInt();
+  if (value is String) return int.tryParse(value.trim());
+  return null;
+}
+
+Map<String, dynamic> _unwrapDeliveryEnvelope(
+  Map<String, dynamic> json, {
+  String extraKey = 'delivery',
+}) {
+  final inner = json[extraKey] ?? json['data'];
+  if (inner is Map<String, dynamic>) {
+    return inner;
+  }
+  return json;
+}
+
+Map<String, dynamic>? _mergeOrderPayload(Map<String, dynamic> json) {
+  final rawOrder = json['order'];
+  final merged = rawOrder is Map<String, dynamic>
+      ? Map<String, dynamic>.from(rawOrder)
+      : <String, dynamic>{};
+
+  const fallbackKeys = [
+    'orderNumber',
+    'invoiceNumber',
+    'customerName',
+    'customerPhone',
+    'customerAddress',
+    'deliveryAddress',
+    'locality',
+    'customer',
+    'address',
+    'restaurant',
+    'items',
+    'orderItems',
+    'lines',
+    'payments',
+    'paymentMethod',
+    'paymentType',
+    'paymentMode',
+    'subtotal',
+    'taxTotal',
+    'discountTotal',
+    'deliveryFee',
+    'deliveryCharge',
+    'grandTotal',
+    'totalAmount',
+    'codAmount',
+    'note',
+    'distanceKm',
+    'estimatedMinutes',
+  ];
+
+  for (final key in fallbackKeys) {
+    if (!merged.containsKey(key) && json.containsKey(key)) {
+      merged[key] = json[key];
+    }
+  }
+  return merged.isEmpty ? null : merged;
+}
