@@ -27,6 +27,7 @@ class _DeliveryOtpScreenState extends ConsumerState<DeliveryOtpScreen> {
   late final List<TextEditingController> _controllers;
   late final List<FocusNode> _focusNodes;
   String? _errorText;
+  bool _isVerifying = false;
   int _cooldownSec = 0;
   Timer? _timer;
 
@@ -77,6 +78,11 @@ class _DeliveryOtpScreenState extends ConsumerState<DeliveryOtpScreen> {
   }
 
   Future<void> _verify(Order order) async {
+    if (_isVerifying) return;
+    setState(() {
+      _isVerifying = true;
+      _errorText = null;
+    });
     final result = await ref
         .read(riderStateProvider.notifier)
         .verifyDeliveryOtpAsync(order.id, _otp);
@@ -85,11 +91,21 @@ class _DeliveryOtpScreenState extends ConsumerState<DeliveryOtpScreen> {
       context.pushReplacement(RoutePaths.deliverySuccess(order.id));
       return;
     }
+    if (result.errorCode == 'INVALID_OTP') {
+      for (final c in _controllers) {
+        c.clear();
+      }
+      _focusNodes.first.requestFocus();
+    }
     setState(() {
+      _isVerifying = false;
       if (result.errorCode == 'OFFLINE') {
         _errorText = 'Connect to the internet to continue.';
       } else if (result.errorCode == 'CASH_NOT_CONFIRMED') {
         _errorText = 'Confirm COD cash collection first.';
+      } else if (result.errorCode == 'INVALID_OTP') {
+        _errorText =
+            'Invalid OTP. Please ask the customer to check their order screen.';
       } else if (result.locked) {
         _errorText =
             result.errorMessage ?? 'Too many wrong attempts. Contact support.';
@@ -120,7 +136,8 @@ class _DeliveryOtpScreenState extends ConsumerState<DeliveryOtpScreen> {
 
     final needsCodConfirm =
         order.paymentType == PaymentType.cod && !order.cashCollected;
-    final canTapVerify = !order.otpLocked &&
+    final canTapVerify = !_isVerifying &&
+        !order.otpLocked &&
         !needsCodConfirm &&
         _otp.length == OrderConstants.deliveryOtpLength;
     final resendsRemaining = config.otpResendMax - order.otpResendCount;
@@ -298,7 +315,16 @@ class _DeliveryOtpScreenState extends ConsumerState<DeliveryOtpScreen> {
               const SizedBox(height: AppSpacing.md),
               ElevatedButton(
                 onPressed: canTapVerify ? () => _verify(order) : null,
-                child: const Text('Verify OTP'),
+                child: _isVerifying
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppColors.onPrimary,
+                        ),
+                      )
+                    : const Text('Verify OTP'),
               ),
             ],
             const SizedBox(height: AppSpacing.sm),
@@ -310,11 +336,12 @@ class _DeliveryOtpScreenState extends ConsumerState<DeliveryOtpScreen> {
               ),
             ),
             const SizedBox(height: AppSpacing.xs),
-            Text(
-              'Demo delivery OTP: 8421',
-              style: AppTypography.caption,
-              textAlign: TextAlign.center,
-            ),
+            if (!config.isLiveApiEnabled)
+              Text(
+                'Demo delivery OTP: 8421',
+                style: AppTypography.caption,
+                textAlign: TextAlign.center,
+              ),
           ],
         ),
       ),

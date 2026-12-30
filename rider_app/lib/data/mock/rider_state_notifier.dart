@@ -1448,13 +1448,18 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
   /// POST /api/delivery/orders/{deliveryId}/deliver
   Future<OtpVerifyResult> verifyDeliveryOtpAsync(
     String deliveryId,
-    String otp,
-  ) async {
+    String? otp, {
+    String? note,
+  }) async {
     if (!state.isOnlineConnectivity) {
-      return const OtpVerifyResult(success: false, errorCode: 'OFFLINE');
+      return const OtpVerifyResult(
+        success: false,
+        errorCode: 'OFFLINE',
+        errorMessage: 'Connect to the internet to continue.',
+      );
     }
     if (!_useLiveApi) {
-      return verifyDeliveryOtp(deliveryId, otp);
+      return verifyDeliveryOtp(deliveryId, otp ?? '');
     }
     final idx = state.heldOrders.indexWhere((o) => o.id == deliveryId);
     if (idx == -1) {
@@ -1486,35 +1491,53 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
         deliveryId: deliveryId,
         action: DeliveryAction.deliver,
         request: DeliveryActionRequest(
-          otp: otp,
+          otp: (otp != null && otp.isNotEmpty) ? otp : null,
+          note: note,
           codCollected:
               order.paymentType == PaymentType.cod ? order.cashCollected : null,
           latitude: coords?.latitude,
           longitude: coords?.longitude,
         ),
       );
-      final completed = state.heldOrders[idx]
-          .applyActionResponse(res)
-          .copyWith(
-            status: OrderStatus.delivered,
-            clearDeliverySeq: true,
-            clearCancelRequest: true,
-          );
-      _finalizeDeliveredOrder(idx, completed);
+      final currentIdx = state.heldOrders.indexWhere((o) => o.id == deliveryId);
+      if (currentIdx != -1) {
+        final completed = state.heldOrders[currentIdx]
+            .applyActionResponse(res)
+            .copyWith(
+              status: OrderStatus.delivered,
+              clearDeliverySeq: true,
+              clearCancelRequest: true,
+            );
+        _finalizeDeliveredOrder(currentIdx, completed);
+      }
+      unawaited(refreshOrdersAsync());
       return const OtpVerifyResult(success: true);
     } on DeliveryApiException catch (e) {
       _handleApiError(e);
       final isLocked = e.code.contains('LOCKED');
       if (isLocked) {
-        final updated = List<Order>.from(state.heldOrders);
-        updated[idx] = updated[idx].copyWith(otpLocked: true);
-        state = state.copyWith(heldOrders: updated);
+        final currentIdx =
+            state.heldOrders.indexWhere((o) => o.id == deliveryId);
+        if (currentIdx != -1) {
+          final updated = List<Order>.from(state.heldOrders);
+          updated[currentIdx] = updated[currentIdx].copyWith(otpLocked: true);
+          state = state.copyWith(heldOrders: updated);
+        }
+      }
+      if (e.statusCode == 409 || e.code == 'INVALID_TRANSITION') {
+        unawaited(fetchOrderDetailAsync(deliveryId));
       }
       return OtpVerifyResult(
         success: false,
         errorCode: e.code,
         errorMessage: e.displayMessage,
         locked: isLocked,
+      );
+    } catch (_) {
+      return const OtpVerifyResult(
+        success: false,
+        errorCode: 'NETWORK_ERROR',
+        errorMessage: 'Network error. Please check your connection and retry.',
       );
     }
   }

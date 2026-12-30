@@ -62,6 +62,25 @@ class DeliveryApiException implements Exception {
             fieldErrors: parsedFieldErrors,
           );
         }
+        // Flat error envelope: { "code": "INVALID_OTP", "error": "Human message" }
+        // or { "code": "INVALID_OTP", "message": "Human message" }
+        final flatCode = decoded['code'];
+        final flatMsg = (err is String && err.trim().isNotEmpty)
+            ? err.trim()
+            : (decoded['message'] is String &&
+                    (decoded['message'] as String).trim().isNotEmpty
+                ? (decoded['message'] as String).trim()
+                : null);
+        if (flatCode is String && flatCode.trim().isNotEmpty ||
+            flatMsg != null) {
+          return DeliveryApiException(
+            statusCode: statusCode,
+            code: (flatCode is String && flatCode.trim().isNotEmpty)
+                ? flatCode.trim()
+                : 'HTTP_$statusCode',
+            message: flatMsg ?? _defaultMessageForStatus(statusCode),
+          );
+        }
       }
     } catch (_) {
       // Fall back to default message when response body is not valid JSON.

@@ -218,6 +218,7 @@ class DeliverySummaryDto {
     this.estimatedMinutes,
     this.distanceKm,
     this.assignedAt,
+    this.requiresOtp = false,
     this.rawOrder,
   });
 
@@ -228,6 +229,8 @@ class DeliverySummaryDto {
   final int? estimatedMinutes;
   final double? distanceKm;
   final DateTime? assignedAt;
+  /// Mapped from `requiresOtp` or `deliveryOtpHash != null`; raw hash is never stored.
+  final bool requiresOtp;
   final Map<String, dynamic>? rawOrder;
 
   factory DeliverySummaryDto.fromJson(Map<String, dynamic> json) {
@@ -240,6 +243,7 @@ class DeliverySummaryDto {
       estimatedMinutes: _parseInt(map['estimatedMinutes']),
       distanceKm: _parseDouble(map['distanceKm']),
       assignedAt: _parseDate(map['assignedAt']),
+      requiresOtp: _parseRequiresOtp(map),
       rawOrder: _mergeOrderPayload(map),
     );
   }
@@ -259,6 +263,7 @@ class DeliveryDetailDto {
     this.failureReason,
     this.estimatedMinutes,
     this.distanceKm,
+    this.requiresOtp = false,
     this.rawOrder,
   });
 
@@ -274,6 +279,8 @@ class DeliveryDetailDto {
   final String? failureReason;
   final int? estimatedMinutes;
   final double? distanceKm;
+  /// Mapped from `requiresOtp` or `deliveryOtpHash != null`; raw hash is never stored.
+  final bool requiresOtp;
   final Map<String, dynamic>? rawOrder;
 
   factory DeliveryDetailDto.fromJson(Map<String, dynamic> json) {
@@ -291,6 +298,7 @@ class DeliveryDetailDto {
       failureReason: map['failureReason'] as String?,
       estimatedMinutes: _parseInt(map['estimatedMinutes']),
       distanceKm: _parseDouble(map['distanceKm']),
+      requiresOtp: _parseRequiresOtp(map),
       rawOrder: _mergeOrderPayload(map),
     );
   }
@@ -443,6 +451,12 @@ bool? _parseBool(dynamic value) {
     if (norm == 'false' || norm == '0') return false;
   }
   return null;
+}
+
+bool _parseRequiresOtp(Map<String, dynamic> map) {
+  final explicit = _parseBool(map['requiresOtp']);
+  if (explicit != null) return explicit;
+  return map['deliveryOtpHash'] != null;
 }
 
 Map<String, dynamic> _unwrapEnvelopeKeys(
