@@ -171,6 +171,7 @@ class DeliveryRepository {
           estimatedMinutes: detail.estimatedMinutes,
           distanceKm: detail.distanceKm,
           assignedAt: detail.assignedAt,
+          requiresOtp: detail.requiresOtp,
           rawOrder: detail.rawOrder,
         ),
         config: config,

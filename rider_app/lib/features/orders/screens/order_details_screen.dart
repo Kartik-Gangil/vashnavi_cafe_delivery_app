@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:rider_app/core/router/route_paths.dart';
@@ -11,6 +12,7 @@ import 'package:rider_app/core/widgets/safety_footer.dart';
 import 'package:rider_app/core/widgets/state_views.dart';
 import 'package:rider_app/core/widgets/status_chip.dart';
 import 'package:rider_app/data/mock/rider_state_notifier.dart';
+import 'package:rider_app/data/models/delivery_api_models.dart';
 import 'package:rider_app/data/models/order.dart';
 import 'package:rider_app/features/orders/widgets/quick_actions_row.dart';
 
@@ -120,6 +122,98 @@ class _OrderDetailsScreenState extends ConsumerState<OrderDetailsScreen> {
     }
   }
 
+  Future<void> _handleMarkDelivered(
+    BuildContext context,
+    WidgetRef ref,
+    Order order,
+  ) async {
+    if (order.requiresOtp) {
+      await _showVerifyDeliveryOtpSheet(context, ref, order);
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Confirm Delivery'),
+        content: Text('Mark order ${order.displayNumber} as delivered?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Confirm Delivery'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    final res = await ref
+        .read(riderStateProvider.notifier)
+        .verifyDeliveryOtpAsync(order.id, null);
+    if (!context.mounted) return;
+    if (res.success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Order delivered!')),
+      );
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go(RoutePaths.orders);
+      }
+      return;
+    }
+    if (res.errorCode == 'INVALID_TRANSITION') {
+      await ref
+          .read(riderStateProvider.notifier)
+          .fetchOrderDetailAsync(order.id);
+    }
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(res.errorMessage ?? 'Unable to complete delivery.'),
+      ),
+    );
+  }
+
+  Future<void> _showVerifyDeliveryOtpSheet(
+    BuildContext context,
+    WidgetRef ref,
+    Order order,
+  ) async {
+    final outcome = await showModalBottomSheet<_OtpSheetOutcome>(
+      context: context,
+      isScrollControlled: true,
+      isDismissible: true,
+      builder: (ctx) => _VerifyDeliveryOtpSheet(orderId: order.id),
+    );
+    if (!context.mounted || outcome == null) return;
+    if (outcome.delivered) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Order delivered!')),
+      );
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go(RoutePaths.orders);
+      }
+      return;
+    }
+    if (outcome.invalidTransition) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            outcome.message ?? 'Delivery state changed. Refreshing order.',
+          ),
+        ),
+      );
+      await ref
+          .read(riderStateProvider.notifier)
+          .fetchOrderDetailAsync(order.id);
+    }
+  }
+
   Widget _primaryCtaForOrder(BuildContext context, WidgetRef ref, Order order) {
     final notifier = ref.read(riderStateProvider.notifier);
 
@@ -166,14 +260,23 @@ class _OrderDetailsScreenState extends ConsumerState<OrderDetailsScreen> {
           onPrimary: () => context.push(RoutePaths.pickupConfirmationFor(order.id)),
         );
       case OrderStatus.pickedUp:
+        if (order.apiStatus == DeliveryStatus.outForDelivery) {
+          return BottomActionBar(
+            primaryLabel: 'Mark as Delivered',
+            onPrimary: () => _handleMarkDelivered(context, ref, order),
+            secondaryLabel: 'Navigate to Customer',
+            onSecondary: () =>
+                context.push(RoutePaths.navigateCustomerFor(order.id)),
+          );
+        }
         return BottomActionBar(
           primaryLabel: 'Navigate to Customer',
           onPrimary: () => context.push(RoutePaths.navigateCustomerFor(order.id)),
         );
       case OrderStatus.reachedCustomer:
         return BottomActionBar(
-          primaryLabel: 'Enter Delivery OTP',
-          onPrimary: () => context.push(RoutePaths.deliveryOtp(order.id)),
+          primaryLabel: 'Mark as Delivered',
+          onPrimary: () => _handleMarkDelivered(context, ref, order),
         );
       default:
         return const SizedBox.shrink();
@@ -630,6 +733,148 @@ class _TimelineLine extends StatelessWidget {
         children: [
           Expanded(child: Text(label, style: AppTypography.caption)),
           Text(time, style: AppTypography.bodyMedium),
+        ],
+      ),
+    );
+  }
+}
+
+class _OtpSheetOutcome {
+  const _OtpSheetOutcome({
+    this.delivered = false,
+    this.invalidTransition = false,
+    this.message,
+  });
+
+  final bool delivered;
+  final bool invalidTransition;
+  final String? message;
+}
+
+class _VerifyDeliveryOtpSheet extends ConsumerStatefulWidget {
+  const _VerifyDeliveryOtpSheet({required this.orderId});
+
+  final String orderId;
+
+  @override
+  ConsumerState<_VerifyDeliveryOtpSheet> createState() =>
+      _VerifyDeliveryOtpSheetState();
+}
+
+class _VerifyDeliveryOtpSheetState
+    extends ConsumerState<_VerifyDeliveryOtpSheet> {
+  final TextEditingController _otpController = TextEditingController();
+  bool _isSubmitting = false;
+  String? _errorText;
+
+  @override
+  void dispose() {
+    _otpController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final enteredOtp = _otpController.text.trim();
+    if (_isSubmitting || enteredOtp.length != 4) return;
+    setState(() {
+      _isSubmitting = true;
+      _errorText = null;
+    });
+    final res = await ref
+        .read(riderStateProvider.notifier)
+        .verifyDeliveryOtpAsync(widget.orderId, enteredOtp);
+    if (!mounted) return;
+    if (res.success) {
+      Navigator.pop(context, const _OtpSheetOutcome(delivered: true));
+      return;
+    }
+    if (res.errorCode == 'INVALID_OTP') {
+      _otpController.clear();
+      setState(() {
+        _isSubmitting = false;
+        _errorText =
+            'Invalid OTP. Please ask the customer to check their order screen.';
+      });
+      return;
+    }
+    if (res.errorCode == 'INVALID_TRANSITION') {
+      Navigator.pop(
+        context,
+        _OtpSheetOutcome(
+          invalidTransition: true,
+          message: res.errorMessage,
+        ),
+      );
+      return;
+    }
+    setState(() {
+      _isSubmitting = false;
+      _errorText = res.errorMessage ?? 'Network error. Please try again.';
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final canSubmit = !_isSubmitting && _otpController.text.length == 4;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.lg,
+        AppSpacing.lg,
+        MediaQuery.of(context).viewInsets.bottom + AppSpacing.lg,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Verify Delivery OTP', style: AppTypography.h2),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            'Ask the customer for the 4-digit delivery OTP shown in their order.',
+            style: AppTypography.body.copyWith(
+              color: AppColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          TextField(
+            controller: _otpController,
+            autofocus: true,
+            enabled: !_isSubmitting,
+            keyboardType: TextInputType.number,
+            maxLength: 4,
+            textAlign: TextAlign.center,
+            style: AppTypography.h1,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            decoration: InputDecoration(
+              hintText: '----',
+              counterText: '',
+              errorText: _errorText,
+            ),
+            onChanged: (_) {
+              setState(() {
+                if (_errorText != null) _errorText = null;
+              });
+            },
+          ),
+          const SizedBox(height: AppSpacing.md),
+          ElevatedButton(
+            onPressed: canSubmit ? _submit : null,
+            child: _isSubmitting
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: AppColors.onPrimary,
+                    ),
+                  )
+                : const Text('Confirm Delivery'),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          TextButton(
+            onPressed: _isSubmitting ? null : () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
         ],
       ),
     );

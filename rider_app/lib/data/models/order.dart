@@ -149,6 +149,7 @@ class Order {
     this.otpFailedAttempts = 0,
     this.otpResendCount = 0,
     this.otpLocked = false,
+    this.requiresOtp = false,
     this.pendingSync = false,
     this.cancelRequest,
     this.cancelOrFailReason,
@@ -198,6 +199,7 @@ class Order {
   final int otpFailedAttempts;
   final int otpResendCount;
   final bool otpLocked;
+  final bool requiresOtp;
   final bool pendingSync;
   final RiderCancelRequest? cancelRequest;
   final String? cancelOrFailReason;
@@ -320,6 +322,7 @@ class Order {
       otpFailedAttempts: existing?.otpFailedAttempts ?? 0,
       otpResendCount: existing?.otpResendCount ?? 0,
       otpLocked: existing?.otpLocked ?? false,
+      requiresOtp: dto.requiresOtp || (existing?.requiresOtp ?? false),
       pendingSync: existing?.pendingSync ?? false,
       cancelRequest: existing?.cancelRequest,
       cancelOrFailReason: existing?.cancelOrFailReason,
@@ -371,6 +374,7 @@ class Order {
       deliveredAt: detail.deliveredAt ?? deliveredAt,
       failedAt: detail.failedAt ?? failedAt,
       cancelOrFailReason: detail.failureReason ?? cancelOrFailReason,
+      requiresOtp: detail.requiresOtp,
     );
   }
 
@@ -435,6 +439,7 @@ class Order {
     int? otpFailedAttempts,
     int? otpResendCount,
     bool? otpLocked,
+    bool? requiresOtp,
     bool? pendingSync,
     RiderCancelRequest? cancelRequest,
     bool clearCancelRequest = false,
@@ -484,6 +489,7 @@ class Order {
       otpFailedAttempts: otpFailedAttempts ?? this.otpFailedAttempts,
       otpResendCount: otpResendCount ?? this.otpResendCount,
       otpLocked: otpLocked ?? this.otpLocked,
+      requiresOtp: requiresOtp ?? this.requiresOtp,
       pendingSync: pendingSync ?? this.pendingSync,
       cancelRequest:
           clearCancelRequest ? null : (cancelRequest ?? this.cancelRequest),
