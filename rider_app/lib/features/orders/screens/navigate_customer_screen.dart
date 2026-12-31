@@ -203,7 +203,10 @@ class NavigateCustomerScreen extends ConsumerWidget {
         ],
       ),
       bottomNavigationBar: BottomActionBar(
-        primaryLabel: 'I Have Reached',
+        primaryLabel: current.apiStatus == DeliveryStatus.outForDelivery ||
+                current.reachedCustomerAt != null
+            ? 'Enter Delivery OTP'
+            : 'I Have Reached',
         onPrimary: () async {
           final res = await ref
               .read(riderStateProvider.notifier)
