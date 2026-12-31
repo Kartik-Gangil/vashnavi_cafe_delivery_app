@@ -52,7 +52,14 @@ class AccountInactiveScreen extends ConsumerWidget {
               ),
               const SizedBox(height: AppSpacing.sm),
               OutlinedButton(
-                onPressed: () => context.go(RoutePaths.login),
+                onPressed: () async {
+                  await ref
+                      .read(riderStateProvider.notifier)
+                      .returnToLoginFromInactiveAsync();
+                  if (context.mounted) {
+                    context.go(RoutePaths.login);
+                  }
+                },
                 child: const Text('Back to Login'),
               ),
             ],
