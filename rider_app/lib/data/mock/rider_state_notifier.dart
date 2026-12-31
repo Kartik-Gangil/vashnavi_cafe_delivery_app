@@ -638,6 +638,31 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
     return true;
   }
 
+  /// Clears the inactive-account lock and any stored session token so the
+  /// rider can return to the Login screen without GoRouter redirecting back.
+  Future<void> returnToLoginFromInactiveAsync() async {
+    _stopLocationPingLoop();
+    locationTracker?.stop();
+    if (_useLiveApi) {
+      try {
+        await repository!.logout();
+      } catch (_) {
+        // Ensure local reset always proceeds even if the network/server fails.
+      }
+    }
+    _hasLoadedOrdersOnce = false;
+    state = state.copyWith(
+      isAuthenticated: false,
+      accountInactive: false,
+      workStatus: WorkStatus.offline,
+      heldOrders: const [],
+      historyOrders: const [],
+      notifications: const [],
+      clearLastApiError: true,
+      clearActiveNotice: true,
+    );
+  }
+
   /// GET /api/delivery/profile
   Future<void> refreshProfileAsync() async {
     if (!_useLiveApi) return;
