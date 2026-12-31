@@ -5,6 +5,7 @@ import 'package:rider_app/core/router/route_paths.dart';
 import 'package:rider_app/core/theme/app_tokens.dart';
 import 'package:rider_app/core/utils/formatters.dart';
 import 'package:rider_app/core/widgets/brand_illustrations.dart';
+import 'package:rider_app/core/widgets/skeleton_loader.dart';
 import 'package:rider_app/core/widgets/status_chip.dart';
 import 'package:rider_app/data/mock/rider_state_notifier.dart';
 import 'package:rider_app/data/models/order.dart';
@@ -20,16 +21,27 @@ class DashboardScreen extends ConsumerStatefulWidget {
 
 class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   bool _isTogglingStatus = false;
+  bool _isInitialLoading = false;
 
   @override
   void initState() {
     super.initState();
+    final initialState = ref.read(riderStateProvider);
+    _isInitialLoading = initialState.rider.id.isEmpty &&
+        initialState.heldOrders.isEmpty &&
+        ref.read(appConfigProvider).isLiveApiEnabled;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       final notifier = ref.read(riderStateProvider.notifier);
-      await notifier.syncLocationPermissionAsync();
-      await notifier.refreshProfileAsync();
-      await notifier.refreshOrdersAsync();
+      try {
+        await notifier.syncLocationPermissionAsync();
+        await notifier.refreshProfileAsync();
+        await notifier.refreshOrdersAsync();
+      } finally {
+        if (mounted && _isInitialLoading) {
+          setState(() => _isInitialLoading = false);
+        }
+      }
     });
   }
 
@@ -149,13 +161,15 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           const SizedBox(width: 4),
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: () async {
-          final notifier = ref.read(riderStateProvider.notifier);
-          await notifier.refreshProfileAsync();
-          await notifier.refreshOrdersAsync();
-        },
-        child: !isOnline
+      body: (_isInitialLoading && state.rider.id.isEmpty && state.heldOrders.isEmpty)
+          ? const DashboardSkeleton()
+          : RefreshIndicator(
+              onRefresh: () async {
+                final notifier = ref.read(riderStateProvider.notifier);
+                await notifier.refreshProfileAsync();
+                await notifier.refreshOrdersAsync();
+              },
+              child: !isOnline
             ? ListView(
                 padding: const EdgeInsets.all(AppSpacing.xl),
                 children: [

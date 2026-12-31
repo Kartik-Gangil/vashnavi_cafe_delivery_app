@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:rider_app/core/router/route_paths.dart';
 import 'package:rider_app/core/theme/app_tokens.dart';
 import 'package:rider_app/core/utils/formatters.dart';
+import 'package:rider_app/core/widgets/skeleton_loader.dart';
 import 'package:rider_app/core/widgets/state_views.dart';
 import 'package:rider_app/core/widgets/status_chip.dart';
 import 'package:rider_app/data/mock/rider_state_notifier.dart';
@@ -25,6 +26,24 @@ class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
   HistoryStatusTab _tab = HistoryStatusTab.delivered;
   HistoryRangeChip _rangeChip = HistoryRangeChip.today;
   DateTimeRange? _customRange;
+  bool _isInitialLoading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _isInitialLoading = ref.read(riderStateProvider).historyOrders.isEmpty &&
+        ref.read(appConfigProvider).isLiveApiEnabled;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      try {
+        await ref.read(riderStateProvider.notifier).refreshOrdersAsync();
+      } finally {
+        if (mounted && _isInitialLoading) {
+          setState(() => _isInitialLoading = false);
+        }
+      }
+    });
+  }
 
   DateTime _eventTime(Order o) =>
       o.deliveredAt ?? o.cancelledAt ?? o.failedAt ?? o.createdAt;
@@ -223,7 +242,9 @@ class _OrderHistoryScreenState extends ConsumerState<OrderHistoryScreen> {
           ),
           const Divider(),
           Expanded(
-            child: filtered.isEmpty
+            child: (_isInitialLoading && filtered.isEmpty)
+                ? const OrderListSkeleton()
+                : filtered.isEmpty
                 ? const EmptyStateView(
                     icon: Icons.history_rounded,
                     title: 'No orders found',

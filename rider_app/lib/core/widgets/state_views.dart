@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:rider_app/core/theme/app_tokens.dart';
+import 'package:rider_app/core/widgets/skeleton_loader.dart';
 
 // @req UI-GEN-01 Standard loading, empty, error, offline & permission-denied views
 class LoadingStateView extends StatelessWidget {
@@ -9,18 +10,26 @@ class LoadingStateView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.xl),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const CircularProgressIndicator(color: AppColors.primary),
-            const SizedBox(height: AppSpacing.md),
-            Text(message, style: AppTypography.body),
-          ],
-        ),
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (message.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.md,
+              AppSpacing.md,
+              AppSpacing.md,
+              0,
+            ),
+            child: Text(
+              message,
+              style: AppTypography.caption.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ),
+        const Expanded(child: OrderListSkeleton()),
+      ],
     );
   }
 }

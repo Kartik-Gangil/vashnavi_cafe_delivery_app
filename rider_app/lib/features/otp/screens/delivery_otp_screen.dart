@@ -8,6 +8,7 @@ import 'package:rider_app/core/router/route_paths.dart';
 import 'package:rider_app/core/theme/app_tokens.dart';
 import 'package:rider_app/core/utils/formatters.dart';
 import 'package:rider_app/core/widgets/brand_illustrations.dart';
+import 'package:rider_app/core/widgets/skeleton_loader.dart';
 import 'package:rider_app/core/widgets/state_views.dart';
 import 'package:rider_app/data/mock/rider_state_notifier.dart';
 import 'package:rider_app/data/models/order.dart';
@@ -316,14 +317,7 @@ class _DeliveryOtpScreenState extends ConsumerState<DeliveryOtpScreen> {
               ElevatedButton(
                 onPressed: canTapVerify ? () => _verify(order) : null,
                 child: _isVerifying
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: AppColors.onPrimary,
-                        ),
-                      )
+                    ? const InlineLoadingDots(color: AppColors.onPrimary)
                     : const Text('Verify OTP'),
               ),
             ],
@@ -335,13 +329,7 @@ class _DeliveryOtpScreenState extends ConsumerState<DeliveryOtpScreen> {
                 child: const Text('Cancel Delivery'),
               ),
             ),
-            const SizedBox(height: AppSpacing.xs),
-            if (!config.isLiveApiEnabled)
-              Text(
-                'Demo delivery OTP: 8421',
-                style: AppTypography.caption,
-                textAlign: TextAlign.center,
-              ),
+
           ],
         ),
       ),

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:rider_app/core/theme/app_tokens.dart';
-import 'package:rider_app/data/mock/mock_seed_data.dart';
+import 'package:rider_app/core/content/app_static_content.dart';
 
 // @req FR-AUTH-01 @req LEG-02 Screen N18: Terms & Conditions / Privacy Policy Viewer
 class LegalDocScreen extends StatelessWidget {
@@ -13,8 +13,8 @@ class LegalDocScreen extends StatelessWidget {
     final isPrivacy = docType == 'privacy';
     final title = isPrivacy ? 'Privacy Policy' : 'Terms & Conditions';
     final body = isPrivacy
-        ? MockSeedData.privacyPolicyText
-        : MockSeedData.termsAndConditionsText;
+        ? AppStaticContent.privacyPolicyText
+        : AppStaticContent.termsAndConditionsText;
 
     return Scaffold(
       appBar: AppBar(title: Text(title)),
