@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:rider_app/core/router/route_paths.dart';
 import 'package:rider_app/core/theme/app_tokens.dart';
 import 'package:rider_app/core/widgets/brand_illustrations.dart';
+import 'package:rider_app/core/widgets/skeleton_loader.dart';
 import 'package:rider_app/data/mock/rider_state_notifier.dart';
 
 // @req UI-PROF-01 @req FR-PROF-01..03 @req DEC-11 @req FR-AUTH-09 @req FR-AUTH-10 Part 3 · 3 & 3 · 5 Profile & Logout
@@ -15,12 +16,22 @@ class ProfileScreen extends ConsumerStatefulWidget {
 }
 
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
+  bool _isInitialLoading = false;
+
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    _isInitialLoading = ref.read(riderStateProvider).rider.id.isEmpty &&
+        ref.read(appConfigProvider).isLiveApiEnabled;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      ref.read(riderStateProvider.notifier).refreshProfileAsync();
+      try {
+        await ref.read(riderStateProvider.notifier).refreshProfileAsync();
+      } finally {
+        if (mounted && _isInitialLoading) {
+          setState(() => _isInitialLoading = false);
+        }
+      }
     });
   }
 
@@ -109,10 +120,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           ),
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: () =>
-            ref.read(riderStateProvider.notifier).refreshProfileAsync(),
-        child: ListView(
+      body: (_isInitialLoading && rider.id.isEmpty)
+          ? const ProfileSkeleton()
+          : RefreshIndicator(
+              onRefresh: () =>
+                  ref.read(riderStateProvider.notifier).refreshProfileAsync(),
+              child: ListView(
           padding: const EdgeInsets.all(AppSpacing.md),
         children: [
           if (state.lastApiError != null && rider.id.isEmpty) ...[

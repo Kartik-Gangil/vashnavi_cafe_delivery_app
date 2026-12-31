@@ -9,6 +9,7 @@ import 'package:rider_app/core/utils/formatters.dart';
 import 'package:rider_app/core/utils/state_machine.dart';
 import 'package:rider_app/core/widgets/bottom_action_bar.dart';
 import 'package:rider_app/core/widgets/safety_footer.dart';
+import 'package:rider_app/core/widgets/skeleton_loader.dart';
 import 'package:rider_app/core/widgets/state_views.dart';
 import 'package:rider_app/core/widgets/status_chip.dart';
 import 'package:rider_app/data/mock/rider_state_notifier.dart';
@@ -28,15 +29,26 @@ class OrderDetailsScreen extends ConsumerStatefulWidget {
 
 class _OrderDetailsScreenState extends ConsumerState<OrderDetailsScreen> {
   bool _isAccepting = false;
+  bool _isFetchingDetail = false;
 
   @override
   void initState() {
     super.initState();
-    Future.microtask(() {
-      if (mounted) {
-        ref
+    final hasOrder = ref
+        .read(riderStateProvider)
+        .heldOrders
+        .any((o) => o.id == widget.orderId);
+    _isFetchingDetail = !hasOrder && ref.read(appConfigProvider).isLiveApiEnabled;
+    Future.microtask(() async {
+      if (!mounted) return;
+      try {
+        await ref
             .read(riderStateProvider.notifier)
             .fetchOrderDetailAsync(widget.orderId);
+      } finally {
+        if (mounted && _isFetchingDetail) {
+          setState(() => _isFetchingDetail = false);
+        }
       }
     });
   }
@@ -293,11 +305,13 @@ class _OrderDetailsScreenState extends ConsumerState<OrderDetailsScreen> {
     if (order == null) {
       return Scaffold(
         appBar: AppBar(title: const Text('Order Details')),
-        body: const EmptyStateView(
-          icon: Icons.receipt_long_outlined,
-          title: 'Order not available',
-          subtitle: 'This order is no longer active on your list.',
-        ),
+        body: _isFetchingDetail
+            ? const OrderDetailSkeleton()
+            : const EmptyStateView(
+                icon: Icons.receipt_long_outlined,
+                title: 'Order not available',
+                subtitle: 'This order is no longer active on your list.',
+              ),
       );
     }
 
@@ -788,12 +802,22 @@ class _VerifyDeliveryOtpSheetState
       Navigator.pop(context, const _OtpSheetOutcome(delivered: true));
       return;
     }
+    if (res.errorCode == 'OTP_LOCKED') {
+      _otpController.clear();
+      setState(() {
+        _isSubmitting = false;
+        _errorText = res.errorMessage ??
+            'Too many attempts. Try again later or contact the restaurant.';
+      });
+      return;
+    }
     if (res.errorCode == 'INVALID_OTP') {
       _otpController.clear();
       setState(() {
         _isSubmitting = false;
-        _errorText =
-            'Invalid OTP. Please ask the customer to check their order screen.';
+        _errorText = res.attemptsLeft != null
+            ? 'Invalid OTP. Attempts left: ${res.attemptsLeft}'
+            : 'Invalid OTP. Please ask the customer to check their order screen.';
       });
       return;
     }
@@ -830,7 +854,7 @@ class _VerifyDeliveryOtpSheetState
           Text('Verify Delivery OTP', style: AppTypography.h2),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            'Ask the customer for the 4-digit delivery OTP shown in their order.',
+            'Ask the customer for the 4-digit OTP shown in their order.',
             style: AppTypography.body.copyWith(
               color: AppColors.textSecondary,
             ),
@@ -860,14 +884,7 @@ class _VerifyDeliveryOtpSheetState
           ElevatedButton(
             onPressed: canSubmit ? _submit : null,
             child: _isSubmitting
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: AppColors.onPrimary,
-                    ),
-                  )
+                ? const InlineLoadingDots(color: AppColors.onPrimary)
                 : const Text('Confirm Delivery'),
           ),
           const SizedBox(height: AppSpacing.xs),

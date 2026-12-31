@@ -3,11 +3,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rider_app/core/config/app_config.dart';
 import 'package:rider_app/core/network/delivery_api_exception.dart';
+import 'package:rider_app/core/network/delivery_worker_client.dart';
 import 'package:rider_app/core/services/location_tracker.dart';
+import 'package:rider_app/core/services/location_tracker_service.dart';
 import 'package:rider_app/core/services/phone_auth_service.dart';
 import 'package:rider_app/core/utils/clock.dart';
 import 'package:rider_app/core/utils/state_machine.dart';
-import 'package:rider_app/data/mock/mock_seed_data.dart';
 import 'package:rider_app/data/models/delivery_api_models.dart';
 import 'package:rider_app/data/models/notification_item.dart';
 import 'package:rider_app/data/models/order.dart';
@@ -264,46 +265,38 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
     this.phoneAuthService,
     this.locationProvider,
     this.locationPermissionService,
+    this.workerClient,
+    this.locationTracker,
   }) : super(
           RiderAppState(
             isAuthenticated: false,
-            pendingMobileDigits: '9876543210',
+            pendingMobileDigits: '',
             acceptedTermsVersion: config.termsVersion,
             accountInactive: false,
             forceUpdateRequired: false,
-            rider: config.isLiveApiEnabled
-                ? const RiderProfile(
-                    id: '',
-                    name: 'Delivery Partner',
-                    mobileNumber: '',
-                    vehicleType: 'Vehicle',
-                    vehicleModel: 'Delivery Vehicle',
-                    vehicleRegNumber: '—',
-                    isEv: false,
-                    isVerified: false,
-                    accountStatus: AccountStatus.active,
-                    partnerStatus: DeliveryPartnerStatus.offline,
-                    isActive: true,
-                  )
-                : MockSeedData.rider,
+            rider: const RiderProfile(
+              id: '',
+              name: 'Delivery Partner',
+              mobileNumber: '',
+              vehicleType: 'Vehicle',
+              vehicleModel: 'Delivery Vehicle',
+              vehicleRegNumber: '—',
+              isEv: false,
+              isVerified: false,
+              accountStatus: AccountStatus.active,
+              partnerStatus: DeliveryPartnerStatus.offline,
+              isActive: true,
+            ),
             workStatus: WorkStatus.offline,
             locationPermission: LocationPermissionLevel.notAsked,
             batteryGuideDismissed: false,
             isOnlineConnectivity: true,
             pendingSyncCount: 0,
             preferredNavApp: PreferredNavApp.googleMaps,
-            heldOrders: config.isLiveApiEnabled
-                ? const []
-                : MockSeedData.initialHeldOrders(clock.nowUtc(), config),
-            historyOrders: config.isLiveApiEnabled
-                ? const []
-                : MockSeedData.initialHistoryOrders(clock.nowUtc(), config),
-            notifications: config.isLiveApiEnabled
-                ? const []
-                : MockSeedData.initialNotifications(clock.nowUtc()),
-            messages: config.isLiveApiEnabled
-                ? const []
-                : MockSeedData.initialMessages(clock.nowUtc()),
+            heldOrders: const [],
+            historyOrders: const [],
+            notifications: const [],
+            messages: const [],
           ),
         );
 
@@ -313,15 +306,40 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
   final PhoneAuthService? phoneAuthService;
   final LocationProvider? locationProvider;
   final LocationPermissionService? locationPermissionService;
+  final DeliveryWorkerClient? workerClient;
+  final LocationTrackerService? locationTracker;
   final _uuid = const Uuid();
   Timer? _locationTimer;
+  bool _hasLoadedOrdersOnce = false;
 
   bool get _useLiveApi => config.isLiveApiEnabled && repository != null;
 
   @override
   void dispose() {
     _locationTimer?.cancel();
+    locationTracker?.stop();
     super.dispose();
+  }
+
+  void _syncWorkerLocationTracker() {
+    final tracker = locationTracker;
+    if (tracker == null) return;
+    if (!state.isAuthenticated || !tracker.workerClient.isConfigured) {
+      tracker.stop();
+      return;
+    }
+    final active = state.currentOrder;
+    final isEmitEligible = active != null &&
+        active.isNonTerminal &&
+        (active.apiStatus == DeliveryStatus.assigned ||
+            active.apiStatus == DeliveryStatus.accepted ||
+            active.apiStatus == DeliveryStatus.pickedUp ||
+            active.apiStatus == DeliveryStatus.outForDelivery);
+    if (isEmitEligible) {
+      tracker.start(active.id);
+    } else {
+      tracker.stop();
+    }
   }
 
   void _startLocationPingLoop() {
@@ -341,6 +359,7 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
   void _handleApiError(DeliveryApiException e) {
     if (e.isUnauthorized) {
       _stopLocationPingLoop();
+      locationTracker?.stop();
       state = state.copyWith(
         isAuthenticated: false,
         workStatus: WorkStatus.offline,
@@ -350,6 +369,7 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
     }
     if (e.isForbidden) {
       _stopLocationPingLoop();
+      locationTracker?.stop();
       state = state.copyWith(
         accountInactive: true,
         workStatus: WorkStatus.offline,
@@ -583,6 +603,7 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
       return false;
     }
     _stopLocationPingLoop();
+    locationTracker?.stop();
     state = state.copyWith(
       isAuthenticated: false,
       workStatus: WorkStatus.offline,
@@ -597,6 +618,7 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
       return false;
     }
     _stopLocationPingLoop();
+    locationTracker?.stop();
     if (_useLiveApi) {
       try {
         await repository!.logout();
@@ -604,11 +626,13 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
         // Stateless logout acknowledgement; local token cleared by repository.
       }
     }
+    _hasLoadedOrdersOnce = false;
     state = state.copyWith(
       isAuthenticated: false,
       workStatus: WorkStatus.offline,
-      heldOrders: _useLiveApi ? const [] : state.heldOrders,
-      historyOrders: _useLiveApi ? const [] : state.historyOrders,
+      heldOrders: const [],
+      historyOrders: const [],
+      notifications: const [],
       clearActiveNotice: true,
     );
     return true;
@@ -886,16 +910,27 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
       return;
     }
     try {
+      final previousHeld = state.heldOrders;
       final snapshot = await repository!.fetchOrders(
-        existingHeld: state.heldOrders,
+        existingHeld: previousHeld,
         existingHistory: state.historyOrders,
       );
       if (!mounted) return;
+      final nextNotifications = _mergeOrderNotifications(
+        existing: state.notifications,
+        previousHeld: previousHeld,
+        nextHeld: snapshot.heldOrders,
+        nextHistory: snapshot.historyOrders,
+        isInitialLoad: !_hasLoadedOrdersOnce,
+      );
+      _hasLoadedOrdersOnce = true;
       state = state.copyWith(
         heldOrders: snapshot.heldOrders,
         historyOrders: snapshot.historyOrders,
+        notifications: nextNotifications,
         clearLastApiError: true,
       );
+      _syncWorkerLocationTracker();
     } on DeliveryApiException catch (e) {
       if (!mounted) return;
       _handleApiError(e);
@@ -927,6 +962,7 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
         }
         state = state.copyWith(heldOrders: nextHeld);
       }
+      _syncWorkerLocationTracker();
       return updatedOrder;
     } on DeliveryApiException catch (e) {
       _handleApiError(e);
@@ -1010,6 +1046,7 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
         final updated = List<Order>.from(state.heldOrders);
         updated[idx] = updated[idx].applyActionResponse(res);
         state = state.copyWith(heldOrders: updated, clearLastApiError: true);
+        _syncWorkerLocationTracker();
       } else {
         await refreshOrdersAsync();
       }
@@ -1081,6 +1118,7 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
           historyOrders: [failed, ...state.historyOrders],
           clearLastApiError: true,
         );
+        _syncWorkerLocationTracker();
       }
       return const ApiActionResult(success: true);
     } on DeliveryApiException catch (e) {
@@ -1206,6 +1244,7 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
         updated[idx] = updated[idx].applyActionResponse(res);
         _recomputeDeliverySequence(updated);
         state = state.copyWith(heldOrders: updated, clearLastApiError: true);
+        _syncWorkerLocationTracker();
       }
       return const ApiActionResult(success: true);
     } on DeliveryApiException catch (e) {
@@ -1279,6 +1318,7 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
       final updated = List<Order>.from(state.heldOrders);
       updated[idx] = updated[idx].applyActionResponse(res);
       state = state.copyWith(heldOrders: updated, clearLastApiError: true);
+      _syncWorkerLocationTracker();
       return const ApiActionResult(success: true);
     } on DeliveryApiException catch (e) {
       _handleApiError(e);
@@ -1414,17 +1454,12 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
       );
     }
 
-    // Valid mock OTP is 8421 (per design Part 2.6)
-    if (otp == '8421') {
-      final completed = order.copyWith(
-        status: OrderStatus.delivered,
-        apiStatus: DeliveryStatus.delivered,
-        deliveredAt: clock.nowUtc(),
-        clearDeliverySeq: true,
-        clearCancelRequest: true,
+    if (!_useLiveApi) {
+      return const OtpVerifyResult(
+        success: false,
+        errorCode: 'LIVE_API_REQUIRED',
+        errorMessage: 'Delivery OTP verification requires the live backend.',
       );
-      _finalizeDeliveredOrder(idx, completed);
-      return const OtpVerifyResult(success: true);
     }
 
     final attempts = order.otpFailedAttempts + 1;
@@ -1459,7 +1494,11 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
       );
     }
     if (!_useLiveApi) {
-      return verifyDeliveryOtp(deliveryId, otp ?? '');
+      return const OtpVerifyResult(
+        success: false,
+        errorCode: 'LIVE_API_REQUIRED',
+        errorMessage: 'Delivery OTP verification requires the live backend.',
+      );
     }
     final idx = state.heldOrders.indexWhere((o) => o.id == deliveryId);
     if (idx == -1) {
@@ -1486,6 +1525,47 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
         }
       }
 
+      // Step A (Worker rate-limit guard): verify OTP against worker first.
+      if (otp != null &&
+          otp.isNotEmpty &&
+          workerClient != null &&
+          workerClient!.isConfigured) {
+        final wRes = await workerClient!.verifyOtp(
+          deliveryId: deliveryId,
+          otp: otp,
+        );
+        if (wRes.outcome == WorkerOtpOutcome.locked) {
+          final currentIdx =
+              state.heldOrders.indexWhere((o) => o.id == deliveryId);
+          if (currentIdx != -1) {
+            final updated = List<Order>.from(state.heldOrders);
+            updated[currentIdx] =
+                updated[currentIdx].copyWith(otpLocked: true);
+            state = state.copyWith(heldOrders: updated);
+          }
+          return OtpVerifyResult(
+            success: false,
+            errorCode: 'OTP_LOCKED',
+            locked: true,
+            errorMessage:
+                'Too many attempts. Try again in ${wRes.retryAfterMinutes} min or contact the restaurant.',
+          );
+        }
+        if (wRes.outcome == WorkerOtpOutcome.invalidOtp) {
+          final msg = wRes.attemptsRemaining != null
+              ? 'Invalid OTP. Attempts left: ${wRes.attemptsRemaining}'
+              : 'Invalid OTP. Please ask the customer to check their order screen.';
+          return OtpVerifyResult(
+            success: false,
+            errorCode: 'INVALID_OTP',
+            attemptsLeft: wRes.attemptsRemaining,
+            errorMessage: msg,
+          );
+        }
+        // verified or fallbackToPos -> proceed to Step B (POS source of truth).
+      }
+
+      // Step B (Source-of-truth commit in Postgres).
       final coords = await _currentCoordsOrNull();
       final res = await repository!.executeOrderAction(
         deliveryId: deliveryId,
@@ -1556,6 +1636,7 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
       lastCompletedOrderId: completed.id,
       clearLastApiError: true,
     );
+    _syncWorkerLocationTracker();
   }
 
   // @req FR-OTP-08
@@ -1638,6 +1719,7 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
           historyOrders: [failed, ...state.historyOrders],
           clearLastApiError: true,
         );
+        _syncWorkerLocationTracker();
       }
       return const ApiActionResult(success: true);
     } on DeliveryApiException catch (e) {
@@ -1729,6 +1811,95 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
   }
 
   // @req FR-NOTIF-01
+  List<NotificationItem> _mergeOrderNotifications({
+    required List<NotificationItem> existing,
+    required List<Order> previousHeld,
+    required List<Order> nextHeld,
+    required List<Order> nextHistory,
+    required bool isInitialLoad,
+  }) {
+    final now = clock.nowUtc();
+    final cutoff = now.subtract(Duration(days: config.notificationRetentionDays));
+    final knownIds = existing.map((n) => n.id).toSet();
+    final added = <NotificationItem>[];
+
+    final prevHeldById = {for (final o in previousHeld) o.id: o};
+    final nextHeldIds = {for (final o in nextHeld) o.id};
+    final nextHistoryById = {for (final o in nextHistory) o.id: o};
+
+    void pushUnique(NotificationItem item) {
+      if (knownIds.add(item.id)) {
+        added.add(item);
+      }
+    }
+
+    for (final order in nextHeld) {
+      final isNew = !prevHeldById.containsKey(order.id);
+      final shouldNotify = isInitialLoad
+          ? order.status == OrderStatus.assigned
+          : isNew;
+      if (!shouldNotify) continue;
+      final addr = order.deliveryAddress.isNotEmpty
+          ? order.deliveryAddress
+          : order.locality;
+      pushUnique(
+        NotificationItem(
+          id: 'assign_${order.id}',
+          type: NotificationType.assignment,
+          title: 'New order assigned (${order.displayNumber})',
+          body: addr.isNotEmpty
+              ? 'Pickup ready • Drop: $addr'
+              : 'Open order details to accept or reject.',
+          createdAt: order.assignedAt ?? now,
+          orderId: order.id,
+        ),
+      );
+    }
+
+    if (!isInitialLoad) {
+      for (final prev in previousHeld) {
+        if (nextHeldIds.contains(prev.id)) continue;
+        final hist = nextHistoryById[prev.id];
+        if (hist != null) {
+          if (hist.status == OrderStatus.cancelled ||
+              hist.status == OrderStatus.failed) {
+            final label = hist.status == OrderStatus.cancelled
+                ? 'cancelled'
+                : 'failed';
+            pushUnique(
+              NotificationItem(
+                id: '${label}_${hist.id}',
+                type: NotificationType.cancelled,
+                title: 'Order ${hist.displayNumber} $label',
+                body: hist.cancelOrFailReason ??
+                    'This order was marked $label.',
+                createdAt: hist.cancelledAt ?? hist.failedAt ?? now,
+                orderId: hist.id,
+              ),
+            );
+          }
+        } else {
+          pushUnique(
+            NotificationItem(
+              id: 'unassign_${prev.id}',
+              type: NotificationType.unassigned,
+              title: 'Order ${prev.displayNumber} reassigned',
+              body: 'This order is no longer assigned to you.',
+              createdAt: now,
+              orderId: prev.id,
+            ),
+          );
+        }
+      }
+    }
+
+    final merged = [...added, ...existing]
+        .where((n) => !n.createdAt.isBefore(cutoff))
+        .toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return merged;
+  }
+
   void markNotificationRead(String id) {
     state = state.copyWith(
       notifications: state.notifications
@@ -1741,6 +1912,12 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
     state = state.copyWith(
       notifications:
           state.notifications.map((n) => n.copyWith(isRead: true)).toList(),
+    );
+  }
+
+  void dismissNotification(String id) {
+    state = state.copyWith(
+      notifications: state.notifications.where((n) => n.id != id).toList(),
     );
   }
 
@@ -1766,15 +1943,7 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
   }
 
   void refreshOrders() {
-    if (_useLiveApi) {
-      unawaited(refreshOrdersAsync());
-      return;
-    }
-    if (state.heldOrders.isEmpty && state.workStatus == WorkStatus.online) {
-      state = state.copyWith(
-        heldOrders: MockSeedData.initialHeldOrders(clock.nowUtc(), config),
-      );
-    }
+    unawaited(refreshOrdersAsync());
   }
 }
 
@@ -1789,5 +1958,7 @@ final riderStateProvider =
     phoneAuthService: ref.watch(phoneAuthServiceProvider),
     locationProvider: ref.watch(locationProvider),
     locationPermissionService: ref.watch(locationPermissionServiceProvider),
+    workerClient: ref.watch(deliveryWorkerClientProvider),
+    locationTracker: ref.watch(locationTrackerServiceProvider),
   );
 });

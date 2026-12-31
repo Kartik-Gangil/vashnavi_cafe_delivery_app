@@ -86,7 +86,7 @@ class BatteryGuideScreen extends ConsumerWidget {
         onPrimary: () {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Device battery settings opened (mock).'),
+              content: Text('Please disable battery optimization in device settings.'),
             ),
           );
           _dismiss(context, ref);

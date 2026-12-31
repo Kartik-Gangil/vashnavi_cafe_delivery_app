@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:rider_app/core/router/route_paths.dart';
 import 'package:rider_app/core/theme/app_tokens.dart';
 import 'package:rider_app/core/utils/formatters.dart';
+import 'package:rider_app/core/widgets/skeleton_loader.dart';
 import 'package:rider_app/core/widgets/state_views.dart';
 import 'package:rider_app/core/widgets/status_chip.dart';
 import 'package:rider_app/data/mock/rider_state_notifier.dart';
@@ -21,13 +22,23 @@ class AssignedOrdersScreen extends ConsumerStatefulWidget {
 
 class _AssignedOrdersScreenState extends ConsumerState<AssignedOrdersScreen> {
   OrderStatus? _statusFilter;
+  bool _isInitialLoading = false;
 
   @override
   void initState() {
     super.initState();
+    final shouldShowSkeleton = ref.read(riderStateProvider).heldOrders.isEmpty &&
+        ref.read(appConfigProvider).isLiveApiEnabled;
+    _isInitialLoading = shouldShowSkeleton;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      await ref.read(riderStateProvider.notifier).refreshOrdersAsync();
+      try {
+        await ref.read(riderStateProvider.notifier).refreshOrdersAsync();
+      } finally {
+        if (mounted && _isInitialLoading) {
+          setState(() => _isInitialLoading = false);
+        }
+      }
     });
   }
 
@@ -156,7 +167,9 @@ class _AssignedOrdersScreenState extends ConsumerState<AssignedOrdersScreen> {
                     .read(riderStateProvider.notifier)
                     .refreshOrdersAsync();
               },
-              child: orders.isEmpty
+              child: (_isInitialLoading && orders.isEmpty)
+                  ? const OrderListSkeleton()
+                  : orders.isEmpty
                   ? ListView(
                       children: [
                         const SizedBox(height: AppSpacing.xxl),

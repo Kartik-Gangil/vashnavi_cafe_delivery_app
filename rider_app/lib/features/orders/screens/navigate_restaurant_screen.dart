@@ -7,6 +7,7 @@ import 'package:rider_app/core/theme/app_tokens.dart';
 import 'package:rider_app/core/utils/formatters.dart';
 import 'package:rider_app/core/widgets/bottom_action_bar.dart';
 import 'package:rider_app/core/widgets/brand_illustrations.dart';
+import 'package:rider_app/core/widgets/skeleton_loader.dart';
 import 'package:rider_app/core/widgets/state_views.dart';
 import 'package:rider_app/data/mock/rider_state_notifier.dart';
 import 'package:rider_app/data/models/rider.dart';
@@ -25,14 +26,27 @@ class NavigateRestaurantScreen extends ConsumerStatefulWidget {
 
 class _NavigateRestaurantScreenState
     extends ConsumerState<NavigateRestaurantScreen> {
+  bool _isFetchingDetail = false;
+
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    final hasOrder = ref
+        .read(riderStateProvider)
+        .heldOrders
+        .any((o) => o.id == widget.orderId);
+    _isFetchingDetail = !hasOrder && ref.read(appConfigProvider).isLiveApiEnabled;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      ref.read(riderStateProvider.notifier).fetchOrderDetailAsync(
-            widget.orderId,
-          );
+      try {
+        await ref.read(riderStateProvider.notifier).fetchOrderDetailAsync(
+              widget.orderId,
+            );
+      } finally {
+        if (mounted && _isFetchingDetail) {
+          setState(() => _isFetchingDetail = false);
+        }
+      }
     });
   }
 
@@ -67,11 +81,13 @@ class _NavigateRestaurantScreenState
     if (order == null) {
       return Scaffold(
         appBar: AppBar(title: const Text('Go to Restaurant')),
-        body: const EmptyStateView(
-          icon: Icons.directions_bike_outlined,
-          title: 'Order not active',
-          subtitle: 'Return to Dashboard to check your orders.',
-        ),
+        body: _isFetchingDetail
+            ? const OrderDetailSkeleton()
+            : const EmptyStateView(
+                icon: Icons.directions_bike_outlined,
+                title: 'Order not active',
+                subtitle: 'Return to Dashboard to check your orders.',
+              ),
       );
     }
 
