@@ -3,7 +3,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rider_app/core/config/app_config.dart';
 import 'package:rider_app/core/network/delivery_api_exception.dart';
+import 'package:rider_app/core/network/delivery_worker_client.dart';
 import 'package:rider_app/core/services/location_tracker.dart';
+import 'package:rider_app/core/services/location_tracker_service.dart';
 import 'package:rider_app/core/services/phone_auth_service.dart';
 import 'package:rider_app/core/utils/clock.dart';
 import 'package:rider_app/core/utils/state_machine.dart';
@@ -263,6 +265,8 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
     this.phoneAuthService,
     this.locationProvider,
     this.locationPermissionService,
+    this.workerClient,
+    this.locationTracker,
   }) : super(
           RiderAppState(
             isAuthenticated: false,
@@ -302,6 +306,8 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
   final PhoneAuthService? phoneAuthService;
   final LocationProvider? locationProvider;
   final LocationPermissionService? locationPermissionService;
+  final DeliveryWorkerClient? workerClient;
+  final LocationTrackerService? locationTracker;
   final _uuid = const Uuid();
   Timer? _locationTimer;
   bool _hasLoadedOrdersOnce = false;
@@ -311,7 +317,29 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
   @override
   void dispose() {
     _locationTimer?.cancel();
+    locationTracker?.stop();
     super.dispose();
+  }
+
+  void _syncWorkerLocationTracker() {
+    final tracker = locationTracker;
+    if (tracker == null) return;
+    if (!state.isAuthenticated || !tracker.workerClient.isConfigured) {
+      tracker.stop();
+      return;
+    }
+    final active = state.currentOrder;
+    final isEmitEligible = active != null &&
+        active.isNonTerminal &&
+        (active.apiStatus == DeliveryStatus.assigned ||
+            active.apiStatus == DeliveryStatus.accepted ||
+            active.apiStatus == DeliveryStatus.pickedUp ||
+            active.apiStatus == DeliveryStatus.outForDelivery);
+    if (isEmitEligible) {
+      tracker.start(active.id);
+    } else {
+      tracker.stop();
+    }
   }
 
   void _startLocationPingLoop() {
@@ -331,6 +359,7 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
   void _handleApiError(DeliveryApiException e) {
     if (e.isUnauthorized) {
       _stopLocationPingLoop();
+      locationTracker?.stop();
       state = state.copyWith(
         isAuthenticated: false,
         workStatus: WorkStatus.offline,
@@ -340,6 +369,7 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
     }
     if (e.isForbidden) {
       _stopLocationPingLoop();
+      locationTracker?.stop();
       state = state.copyWith(
         accountInactive: true,
         workStatus: WorkStatus.offline,
@@ -573,6 +603,7 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
       return false;
     }
     _stopLocationPingLoop();
+    locationTracker?.stop();
     state = state.copyWith(
       isAuthenticated: false,
       workStatus: WorkStatus.offline,
@@ -587,6 +618,7 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
       return false;
     }
     _stopLocationPingLoop();
+    locationTracker?.stop();
     if (_useLiveApi) {
       try {
         await repository!.logout();
@@ -898,6 +930,7 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
         notifications: nextNotifications,
         clearLastApiError: true,
       );
+      _syncWorkerLocationTracker();
     } on DeliveryApiException catch (e) {
       if (!mounted) return;
       _handleApiError(e);
@@ -929,6 +962,7 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
         }
         state = state.copyWith(heldOrders: nextHeld);
       }
+      _syncWorkerLocationTracker();
       return updatedOrder;
     } on DeliveryApiException catch (e) {
       _handleApiError(e);
@@ -1012,6 +1046,7 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
         final updated = List<Order>.from(state.heldOrders);
         updated[idx] = updated[idx].applyActionResponse(res);
         state = state.copyWith(heldOrders: updated, clearLastApiError: true);
+        _syncWorkerLocationTracker();
       } else {
         await refreshOrdersAsync();
       }
@@ -1083,6 +1118,7 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
           historyOrders: [failed, ...state.historyOrders],
           clearLastApiError: true,
         );
+        _syncWorkerLocationTracker();
       }
       return const ApiActionResult(success: true);
     } on DeliveryApiException catch (e) {
@@ -1208,6 +1244,7 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
         updated[idx] = updated[idx].applyActionResponse(res);
         _recomputeDeliverySequence(updated);
         state = state.copyWith(heldOrders: updated, clearLastApiError: true);
+        _syncWorkerLocationTracker();
       }
       return const ApiActionResult(success: true);
     } on DeliveryApiException catch (e) {
@@ -1281,6 +1318,7 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
       final updated = List<Order>.from(state.heldOrders);
       updated[idx] = updated[idx].applyActionResponse(res);
       state = state.copyWith(heldOrders: updated, clearLastApiError: true);
+      _syncWorkerLocationTracker();
       return const ApiActionResult(success: true);
     } on DeliveryApiException catch (e) {
       _handleApiError(e);
@@ -1487,6 +1525,47 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
         }
       }
 
+      // Step A (Worker rate-limit guard): verify OTP against worker first.
+      if (otp != null &&
+          otp.isNotEmpty &&
+          workerClient != null &&
+          workerClient!.isConfigured) {
+        final wRes = await workerClient!.verifyOtp(
+          deliveryId: deliveryId,
+          otp: otp,
+        );
+        if (wRes.outcome == WorkerOtpOutcome.locked) {
+          final currentIdx =
+              state.heldOrders.indexWhere((o) => o.id == deliveryId);
+          if (currentIdx != -1) {
+            final updated = List<Order>.from(state.heldOrders);
+            updated[currentIdx] =
+                updated[currentIdx].copyWith(otpLocked: true);
+            state = state.copyWith(heldOrders: updated);
+          }
+          return OtpVerifyResult(
+            success: false,
+            errorCode: 'OTP_LOCKED',
+            locked: true,
+            errorMessage:
+                'Too many attempts. Try again in ${wRes.retryAfterMinutes} min or contact the restaurant.',
+          );
+        }
+        if (wRes.outcome == WorkerOtpOutcome.invalidOtp) {
+          final msg = wRes.attemptsRemaining != null
+              ? 'Invalid OTP. Attempts left: ${wRes.attemptsRemaining}'
+              : 'Invalid OTP. Please ask the customer to check their order screen.';
+          return OtpVerifyResult(
+            success: false,
+            errorCode: 'INVALID_OTP',
+            attemptsLeft: wRes.attemptsRemaining,
+            errorMessage: msg,
+          );
+        }
+        // verified or fallbackToPos -> proceed to Step B (POS source of truth).
+      }
+
+      // Step B (Source-of-truth commit in Postgres).
       final coords = await _currentCoordsOrNull();
       final res = await repository!.executeOrderAction(
         deliveryId: deliveryId,
@@ -1557,6 +1636,7 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
       lastCompletedOrderId: completed.id,
       clearLastApiError: true,
     );
+    _syncWorkerLocationTracker();
   }
 
   // @req FR-OTP-08
@@ -1639,6 +1719,7 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
           historyOrders: [failed, ...state.historyOrders],
           clearLastApiError: true,
         );
+        _syncWorkerLocationTracker();
       }
       return const ApiActionResult(success: true);
     } on DeliveryApiException catch (e) {
@@ -1877,5 +1958,7 @@ final riderStateProvider =
     phoneAuthService: ref.watch(phoneAuthServiceProvider),
     locationProvider: ref.watch(locationProvider),
     locationPermissionService: ref.watch(locationPermissionServiceProvider),
+    workerClient: ref.watch(deliveryWorkerClientProvider),
+    locationTracker: ref.watch(locationTrackerServiceProvider),
   );
 });

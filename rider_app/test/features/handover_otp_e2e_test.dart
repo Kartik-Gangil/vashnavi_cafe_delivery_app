@@ -207,7 +207,7 @@ void main() {
     expect(find.text('Verify Delivery OTP'), findsOneWidget);
     expect(
       find.text(
-        'Ask the customer for the 4-digit delivery OTP shown in their order.',
+        'Ask the customer for the 4-digit OTP shown in their order.',
       ),
       findsOneWidget,
     );

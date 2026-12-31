@@ -802,12 +802,22 @@ class _VerifyDeliveryOtpSheetState
       Navigator.pop(context, const _OtpSheetOutcome(delivered: true));
       return;
     }
+    if (res.errorCode == 'OTP_LOCKED') {
+      _otpController.clear();
+      setState(() {
+        _isSubmitting = false;
+        _errorText = res.errorMessage ??
+            'Too many attempts. Try again later or contact the restaurant.';
+      });
+      return;
+    }
     if (res.errorCode == 'INVALID_OTP') {
       _otpController.clear();
       setState(() {
         _isSubmitting = false;
-        _errorText =
-            'Invalid OTP. Please ask the customer to check their order screen.';
+        _errorText = res.attemptsLeft != null
+            ? 'Invalid OTP. Attempts left: ${res.attemptsLeft}'
+            : 'Invalid OTP. Please ask the customer to check their order screen.';
       });
       return;
     }
@@ -844,7 +854,7 @@ class _VerifyDeliveryOtpSheetState
           Text('Verify Delivery OTP', style: AppTypography.h2),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            'Ask the customer for the 4-digit delivery OTP shown in their order.',
+            'Ask the customer for the 4-digit OTP shown in their order.',
             style: AppTypography.body.copyWith(
               color: AppColors.textSecondary,
             ),

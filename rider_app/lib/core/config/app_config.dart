@@ -8,7 +8,11 @@ class AppConfig {
     this.minSupportedVersion = '1.0.0',
     this.apiBaseUrl = const String.fromEnvironment(
       'API_BASE_URL',
-      defaultValue: 'https://restro-pos-gamma.vercel.app/',
+      defaultValue: 'https://restro-pos-gamma.vercel.app',
+    ),
+    this.workerBaseUrl = const String.fromEnvironment(
+      'WORKER_BASE_URL',
+      defaultValue: '',
     ),
     this.useLiveApiOverride,
     this.restaurantName = 'Vaishnavi Cafe & Restaurant',
@@ -39,6 +43,7 @@ class AppConfig {
   final String appVersion;
   final String minSupportedVersion;
   final String apiBaseUrl;
+  final String workerBaseUrl;
   final bool? useLiveApiOverride;
   final String restaurantName;
   final String restaurantAddress;
@@ -70,6 +75,13 @@ class AppConfig {
     if (useLiveApiOverride != null) return useLiveApiOverride!;
     final trimmed = apiBaseUrl.trim();
     return trimmed.isNotEmpty && !trimmed.contains('<your-vercel-domain>');
+  }
+
+  /// Enables direct calls to `restro-delivery-worker` when WORKER_BASE_URL
+  /// is configured to a real host.
+  bool get isWorkerConfigured {
+    final trimmed = workerBaseUrl.trim();
+    return trimmed.isNotEmpty && !trimmed.contains('<your-render-worker>');
   }
 }
 
