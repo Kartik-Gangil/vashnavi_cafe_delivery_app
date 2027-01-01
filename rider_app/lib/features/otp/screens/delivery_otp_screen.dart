@@ -105,8 +105,9 @@ class _DeliveryOtpScreenState extends ConsumerState<DeliveryOtpScreen> {
       } else if (result.errorCode == 'CASH_NOT_CONFIRMED') {
         _errorText = 'Confirm COD cash collection first.';
       } else if (result.errorCode == 'INVALID_OTP') {
-        _errorText =
-            'Invalid OTP. Please ask the customer to check their order screen.';
+        _errorText = result.attemptsLeft != null
+            ? 'Invalid OTP. Attempts left: ${result.attemptsLeft}'
+            : 'Invalid OTP. Please ask the customer to check their order screen.';
       } else if (result.locked) {
         _errorText =
             result.errorMessage ?? 'Too many wrong attempts. Contact support.';

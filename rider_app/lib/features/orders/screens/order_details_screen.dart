@@ -282,8 +282,23 @@ class _OrderDetailsScreenState extends ConsumerState<OrderDetailsScreen> {
           );
         }
         return BottomActionBar(
-          primaryLabel: 'Navigate to Customer',
-          onPrimary: () => context.push(RoutePaths.navigateCustomerFor(order.id)),
+          primaryLabel: 'I Have Reached Customer',
+          onPrimary: () async {
+            final res = await notifier.markReachedCustomerAsync(order.id);
+            if (!context.mounted) return;
+            if (res.success) {
+              context.push(RoutePaths.deliveryOtp(order.id));
+            } else {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(res.errorMessage ?? 'Unable to update status.'),
+                ),
+              );
+            }
+          },
+          secondaryLabel: 'Navigate to Customer',
+          onSecondary: () =>
+              context.push(RoutePaths.navigateCustomerFor(order.id)),
         );
       case OrderStatus.reachedCustomer:
         return BottomActionBar(

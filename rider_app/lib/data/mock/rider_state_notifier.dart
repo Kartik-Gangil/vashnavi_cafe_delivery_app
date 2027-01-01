@@ -1375,21 +1375,22 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
 
   // @req FR-STACK-07
   bool markReachedCustomer(String orderId) {
-    final current = state.currentStop;
-    if (current == null || current.id != orderId) return false;
     final idx = state.heldOrders.indexWhere((o) => o.id == orderId);
     if (idx == -1) return false;
     final order = state.heldOrders[idx];
-    if (!OrderStateMachine.canRiderTransition(
-      order.status,
-      OrderStatus.reachedCustomer,
-    )) {
-      return false;
-    }
+    // Idempotent: already at customer stop -> allow entering OTP screen.
+    if (order.status == OrderStatus.reachedCustomer) return true;
+    final canAdvance = OrderStateMachine.canRiderTransition(
+          order.status,
+          OrderStatus.reachedCustomer,
+        ) ||
+        order.apiStatus == DeliveryStatus.outForDelivery;
+    if (!canAdvance) return false;
+
     final updated = List<Order>.from(state.heldOrders);
     updated[idx] = order.copyWith(
       status: OrderStatus.reachedCustomer,
-      reachedCustomerAt: clock.nowUtc(),
+      reachedCustomerAt: order.reachedCustomerAt ?? clock.nowUtc(),
       pendingSync: !state.isOnlineConnectivity,
     );
     state = state.copyWith(
@@ -1420,10 +1421,27 @@ class RiderStateNotifier extends StateNotifier<RiderAppState> {
     final order = state.heldOrders[idx];
     if (_useLiveApi && order.apiStatus != DeliveryStatus.outForDelivery) {
       final outRes = await markOutForDeliveryAsync(deliveryId);
-      if (!outRes.success) return outRes;
+      if (!outRes.success) {
+        // Recover cleanly if backend already moved this order to OUT_FOR_DELIVERY.
+        if (outRes.statusCode == 409 ||
+            outRes.errorCode == 'INVALID_TRANSITION') {
+          final refreshed = await fetchOrderDetailAsync(deliveryId);
+          if (refreshed?.apiStatus != DeliveryStatus.outForDelivery) {
+            return outRes;
+          }
+        } else {
+          return outRes;
+        }
+      }
     }
     final ok = markReachedCustomer(deliveryId);
-    return ApiActionResult(success: ok);
+    return ApiActionResult(
+      success: ok,
+      errorCode: ok ? null : 'INVALID_TRANSITION',
+      errorMessage: ok
+          ? null
+          : 'Unable to mark reached customer. Please refresh the order and try again.',
+    );
   }
 
   // @req FR-PAY-02 @req FR-PAY-03
